@@ -5,14 +5,14 @@ import { PlayerPanel } from './PlayerPanel';
 import { GameLog } from './GameLog';
 import { EmoteBar } from './EmoteBar';
 import { CardOverlay } from './CardOverlay';
+import { LandedTileCard, TileDetailCard } from './LandedTileCard';
 import { EventFeed, TurnChoicePanel } from './TurnActions';
 import { Camera, Gauge, Moon, Settings, Sun, Timer, Volume2, VolumeX, X } from 'lucide-react';
 import type { GameSpeed, RoundLimit } from '../../types/game';
 import { current, type Classic, type Action } from '../../utils/classicSandbox';
-import { getRent, getBankSaleValue, hasColorMonopoly } from '../../utils/economy';
+import { getBankSaleValue } from '../../utils/economy';
 import { isMuted, toggleMute } from '../../utils/sfx';
 import { useTheme } from '../../utils/theme';
-import { ImagePreview } from '../editor/EditorControls';
 
 const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
@@ -20,6 +20,7 @@ interface Props {
   game: Classic;
   act: (action: Action) => void;
   selected: number | null;
+  onSelect: (index: number) => void;
   close: () => void;
   follow: boolean;
   toggle: () => void;
@@ -54,6 +55,7 @@ export function GameHud({
   game,
   act,
   selected,
+  onSelect,
   close,
   follow,
   toggle,
@@ -74,7 +76,6 @@ export function GameHud({
   const player = current(game);
   const turn = game.turn;
   const waiting = turn.phase === 'WAITING_DRAW';
-  const tile = selected === null ? undefined : game.board[selected];
   const moving = turn.phase === 'MOVING';
   const ownedPlots = game.board.filter((t) => t.kind === 'PROPERTY' && t.ownerId === player.id);
 
@@ -131,34 +132,8 @@ export function GameHud({
         </button>
       </footer>
       {turn.phase === 'MOVING' && <CardOverlay card={turn.card} dice={turn.dice} />}
-      {tile && (
-        <aside className="classic-info panel">
-          <button className="close" aria-label="ปิดข้อมูล" onClick={close}>
-            <X />
-          </button>
-          <h2>
-            #{tile.index} {tile.name}
-          </h2>
-          {tile.kind === 'PROPERTY' && (
-            <>
-              <p>
-                ราคา {money(tile.price)} • {tile.level === 3 ? '🏰 แลนด์มาร์ก' : 'Lv.' + tile.level}
-              </p>
-              <p>
-                ค่าเช่า {money(getRent({ ...tile, ownerId: tile.ownerId ?? 'preview' }, undefined, false, game.board))}{' '}
-                {(tile.rentMultiplier ?? 1) > 1 && `• เทศกาล X${tile.rentMultiplier} `}
-                {tile.ownerId && hasColorMonopoly(game.board, tile.ownerId, tile.zone) && '• 🎨ครบสี X2'}
-              </p>
-              <p>{game.players.find((p) => p.id === tile.ownerId)?.displayName ?? 'ที่ดินว่าง'}</p>
-            </>
-          )}
-          {tile.kind === 'START' && <p>ผ่านรับ ฿2,000 • ตกพอดีเลือกอัปเกรดเมืองได้ทันที</p>}
-          {tile.kind === 'ISLAND' && <p>ติดเกาะ 3 เทิร์น • ทอยเบิ้ลออกฟรี หรือจ่าย ฿500</p>}
-          {tile.kind === 'CHANCE' && <p>สุ่มการ์ดดวง 10 แบบ (โบนัส, การ์ดนางฟ้า, ภาษี, วาร์ป ฯลฯ)</p>}
-          {tile.kind === 'MINIGAME' && <p>ทายเหรียญหัว/ก้อยสูงสุด 3 รอบ ชิงแจ็กพอต ฿3,200</p>}
-          <ImagePreview url={tile.imageUrl} alt={tile.name} />
-        </aside>
-      )}
+      <LandedTileCard game={game} hidden={moving || selected !== null} onInspect={onSelect} />
+      {selected !== null && <TileDetailCard game={game} index={selected} onClose={close} />}
       {turn.phase === 'RESOLVING_DEBT' && (
         <section className="classic-choice panel">
           <b>ขาด {money(turn.debt.amount - player.cash)} • ขายคืนธนาคาร 60%</b>

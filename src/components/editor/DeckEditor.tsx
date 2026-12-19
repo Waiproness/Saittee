@@ -14,7 +14,6 @@ export function DeckEditor() {
   const [cards, setCards] = useState(saved?.data ?? sampleCards);
   const [id, setId] = useState(cards[0]?.id);
   const selected = cards.find((card) => card.id === id);
-  const backward = cards.filter((card) => card.steps < 0).length;
   const errors = validateDeck(cards);
   const actions = useEditorActions(cards, parseDeck, (deck) =>
     storeLibrary('deck', { id: deckId, name, data: deck }),
@@ -30,9 +29,9 @@ export function DeckEditor() {
     <>
       <div className="studio-toolbar flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2>สำรับเหตุการณ์</h2>
+          <h2>สำรับเหตุการณ์ (ตามแต้มลูกเต๋า 2–12)</h2>
           <p>
-            เดินหน้า {cards.length - backward} · ถอยหลัง {backward} · รวม {cards.length}/{MIN_DECK_SIZE}+ ใบ
+            รวม {cards.length}/{MIN_DECK_SIZE}+ ใบ (เดินหน้า +2 ถึง +12 ก้าว)
           </p>
         </div>
         <EditorActions
@@ -73,11 +72,6 @@ export function DeckEditor() {
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
       </div>
-      {backward > cards.length * 0.3 && (
-        <p className="studio-warning" role="status">
-          การ์ดถอยหลัง {backward} จาก {cards.length} ใบ เกิน 30% ของสำรับ
-        </p>
-      )}
       {errors[0] && <p className="studio-status">{errors[0]}</p>}
       <CloudSave kind="deck" read={() => parseDeck(cards)} />
       <div className="studio-split studio-deck">
@@ -110,36 +104,24 @@ export function DeckEditor() {
                   onChange={(e) => update({ description: e.target.value })}
                 />
               </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field name="ทิศทาง">
-                  <select
-                    value={selected.steps > 0 ? 'forward' : 'backward'}
-                    onChange={(e) => update({ steps: e.target.value === 'forward' ? 2 : -1 })}
-                  >
-                    <option value="forward">เดินหน้า</option>
-                    <option value="backward">ถอยหลัง</option>
-                  </select>
-                </Field>
-                <Field name="จำนวนก้าว">
-                  <select
-                    value={selected.steps}
-                    onChange={(e) => {
-                      const steps = Number(e.target.value);
-                      if (isCardSteps(steps)) update({ steps });
-                    }}
-                  >
-                    {Array.from({ length: selected.steps > 0 ? 11 : 6 }, (_, index) => {
-                      const steps = selected.steps > 0 ? index + 2 : -index - 1;
-                      return (
-                        <option key={steps} value={steps}>
-                          {steps > 0 ? '+' : ''}
-                          {steps}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </Field>
-              </div>
+              <Field name="แต้มลูกเต๋า (เดินหน้า +2 ถึง +12)">
+                <select
+                  value={selected.steps > 0 ? selected.steps : 2}
+                  onChange={(e) => {
+                    const steps = Number(e.target.value);
+                    if (isCardSteps(steps)) update({ steps });
+                  }}
+                >
+                  {Array.from({ length: 11 }, (_, index) => {
+                    const steps = index + 2;
+                    return (
+                      <option key={steps} value={steps}>
+                        แต้ม {steps} (+{steps} ก้าว)
+                      </option>
+                    );
+                  })}
+                </select>
+              </Field>
               <Field name="เงินเพิ่มหรือลด (ไม่บังคับ)">
                 <input
                   type="number"

@@ -38,16 +38,65 @@ export function generateBoard(theme: BoardTheme, random: () => number = Math.ran
   const names = shuffle(THEME_NAMES[theme], random);
   return Array.from({ length: BOARD_SIZE }, (_, index): TileData => {
     switch (index) {
-      case START_INDEX: return { index, kind: 'START', name: 'START', color: '#F7CE55', reward: START_REWARD };
-      case 8: return { index, kind: 'ISLAND', name: 'เกาะร้าง', color: '#B58761', skipTurns: 1, releaseFee: 500 };
-      case 16: return { index, kind: 'FESTIVAL', name: 'เทศกาล X2', color: '#F85A77' };
-      case 24: return { index, kind: 'WARP', name: 'ประตูวาร์ป', color: '#A080E8' };
+      case START_INDEX:
+        return {
+          index,
+          kind: 'START',
+          name: 'START',
+          color: '#F7CE55',
+          reward: START_REWARD,
+          description: 'ผ่านรับโบนัส ฿2,000 • ตกช่องนี้พอดีเลือกอัปเกรดเมืองของตัวเองได้ทันที 1 ขั้น',
+        };
+      case 8:
+        return {
+          index,
+          kind: 'ISLAND',
+          name: 'เกาะร้าง',
+          color: '#B58761',
+          skipTurns: 1,
+          releaseFee: 500,
+          description: 'ติดเกาะร้าง 3 เทิร์น • ลุ้นทอยเบิ้ลหนีเกาะฟรี หรือจ่าย ฿500 ออกจากเกาะทันที',
+        };
+      case 16:
+        return {
+          index,
+          kind: 'FESTIVAL',
+          name: 'เทศกาล X2',
+          color: '#F85A77',
+          description: 'เลือกเมืองของตัวเองจัดเทศกาลคูณค่าเช่า X2 (จัดซ้ำเมืองเดิมสะสมสูงสุด X4!)',
+        };
+      case 24:
+        return {
+          index,
+          kind: 'WARP',
+          name: 'ประตูวาร์ป',
+          color: '#A080E8',
+          description: 'ประตูมิติข้ามกระดาน เลือกวาร์ปไปยังช่องใดก็ได้ทันที',
+        };
       case 4: case 12: case 20: case 28:
-        return { index, kind: 'CHANCE', name: 'เสี่ยงดวง ?', color: '#6646CE' };
+        return {
+          index,
+          kind: 'CHANCE',
+          name: 'เสี่ยงดวง ?',
+          color: '#6646CE',
+          description: 'สุ่มเปิดการ์ดดวง 10 แบบ ทั้งรางวัลใหญ่ การ์ดนางฟ้า ภาษี และเหตุการณ์พลิกเกม',
+        };
       case 2: case 18:
-        return { index, kind: 'MINIGAME', name: 'มินิเกม', color: '#52BFEB' };
+        return {
+          index,
+          kind: 'MINIGAME',
+          name: 'มินิเกม',
+          color: '#52BFEB',
+          description: 'มินิเกมทายเหรียญหัว/ก้อยสูงสุด 3 รอบ ชิงแจ็กพอต ฿3,200',
+        };
       case 10: case 26:
-        return { index, kind: 'EVENT', name: 'จุดพัก', color: '#53BAAA' };
+        return {
+          index,
+          kind: 'EVENT',
+          name: 'จุดพัก',
+          color: '#53BAAA',
+          description: 'จุดพักเติมพลัง รับสิทธิ์ฟรีค่าเช่า 1 ครั้งสำหรับเมืองคนอื่นถัดไป',
+        };
       default: {
         // แบ่งแต่ละด้านที่ช่องเสี่ยงดวง ได้โซนละ 2 และ 3 แปลง
         const zone = ZONES[Math.floor(index / (TILES_PER_SIDE / 2))];

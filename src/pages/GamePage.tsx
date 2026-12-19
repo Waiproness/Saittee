@@ -79,6 +79,7 @@ export function GamePage() {
           game={game}
           act={act}
           selected={selected}
+          onSelect={setSelected}
           close={() => setSelected(null)}
           follow={follow}
           toggle={() => setFollow(!follow)}

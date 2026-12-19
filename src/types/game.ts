@@ -11,6 +11,7 @@ export interface TileBase {
   index: number;
   name: string;
   color: string;
+  description?: string;
   imageUrl?: string;
 }
 

@@ -7,12 +7,11 @@ import type { DiceParity, Direction } from '../utils/classicSandbox';
 import { PlayerPanel } from '../components/hud/PlayerPanel';
 import { GameLog } from '../components/hud/GameLog';
 import { CardOverlay } from '../components/hud/CardOverlay';
+import { LandedTileCard, TileDetailCard } from '../components/hud/LandedTileCard';
 import { DebtModal } from '../components/hud/DebtModal';
 import { EventFeed, TurnChoicePanel } from '../components/hud/TurnActions';
-import { ImagePreview } from '../components/editor/EditorControls';
 import type { GameSpeed } from '../types/game';
 import type { Room, SendAction } from '../types/room';
-import { getRent, hasColorMonopoly } from '../utils/economy';
 import { isMuted, toggleMute } from '../utils/sfx';
 import { useTheme } from '../utils/theme';
 
@@ -43,7 +42,6 @@ export function RoomGame({ room, userId, online, seconds, pending, send, emote, 
   const active = game.players.find((p) => p.id === game.currentPlayerId)!;
   const mine = active.id === userId;
   const waiting = turn.phase === 'WAITING_DRAW';
-  const tile = selected === null ? undefined : game.board[selected];
   const [panel, setPanel] = useState<'log' | 'emote' | null>(null);
 
   const draw = (direction?: Direction) => {
@@ -137,27 +135,9 @@ export function RoomGame({ room, userId, online, seconds, pending, send, emote, 
         toggle={() => setPanel(panel === 'emote' ? null : 'emote')}
       />
       {turn.phase === 'MOVING' && <CardOverlay card={turn.card} dice={turn.dice} />}
-      {tile && turn.phase !== 'MOVING' && (
-        <aside className="classic-info panel">
-          <button className="close" aria-label="ปิดข้อมูล" onClick={() => setSelected(null)}>
-            ×
-          </button>
-          <h2>
-            #{tile.index} {tile.name}
-          </h2>
-          {tile.kind === 'PROPERTY' && (
-            <p>
-              ราคา ฿{tile.price.toLocaleString('en-US')} •{' '}
-              {tile.level === 3 ? '🏰 แลนด์มาร์ก' : 'Lv.' + tile.level} • ค่าเช่า ฿
-              {getRent({ ...tile, ownerId: tile.ownerId ?? 'preview' }, undefined, false, game.board).toLocaleString(
-                'en-US',
-              )}
-              {(tile.rentMultiplier ?? 1) > 1 ? ` (X${tile.rentMultiplier})` : ''}
-              {tile.ownerId && hasColorMonopoly(game.board, tile.ownerId, tile.zone) ? ' (🎨ครบสี X2)' : ''}
-            </p>
-          )}
-          <ImagePreview url={tile.imageUrl} alt={tile.name} />
-        </aside>
+      <LandedTileCard game={game} hidden={turn.phase === 'MOVING' || selected !== null} onInspect={setSelected} />
+      {selected !== null && turn.phase !== 'MOVING' && (
+        <TileDetailCard game={game} index={selected} onClose={() => setSelected(null)} />
       )}
       {turn.phase === 'RESOLVING_DEBT' && mine && (
         <DebtModal game={game} send={send} disabled={pending} seconds={seconds} />

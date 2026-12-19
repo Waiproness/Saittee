@@ -5,7 +5,7 @@ import { createSandbox, startDraw, finishMove } from '../src/utils/sandbox.ts';
 test('ทุกตำแหน่งและทุกค่าก้าวบนกระดานเดินถูกทิศและรับโบนัสตามเงื่อนไข', () => {
   const game = createSandbox(2);
   const steps = game.deck.drawPile.map((card) => card.steps);
-  assert.deepEqual(steps.sort((a,b) => a-b), [-6,-5,-4,-3,-2,-1,2,3,4,5,6,7,8,9,10,11,12]);
+  assert.deepEqual(steps.sort((a,b) => a-b), [2,3,4,5,6,7,8,9,10,11,12]);
   for (let position = 0; position < 20; position++) {
     for (const card of game.deck.drawPile) {
       const drawn = startDraw({
@@ -34,7 +34,7 @@ test('จั่วทีละใบ จ่ายโบนัสครั้ง�
   for (const count of [2, 3, 4]) {
     const game = createSandbox(count);
     assert.equal(game.players.length, count);
-    assert.ok(game.deck.drawPile.length >= 12);
+    assert.ok(game.deck.drawPile.length >= 10);
     for (const [position, steps, end, bonus] of [[19, 3, 2, 2000], [1, -3, 18, 0], [2, -2, 0, 0]]) {
       const player = game.players[0];
       const state = {

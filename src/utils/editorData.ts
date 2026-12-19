@@ -46,6 +46,13 @@ export function optionalImage(key: 'imageUrl' | 'badgeUrl', value: unknown) {
   }
   return { [key]: value.trim() };
 }
+function optionalText(value: unknown, max = 280) {
+  if (value === undefined || (typeof value === 'string' && !value.trim())) return {};
+  if (typeof value !== 'string') throw new Error('รายละเอียดสถานที่ต้องเป็นข้อความ');
+  const trimmed = value.trim();
+  if (trimmed.length > max) throw new Error(`รายละเอียดสถานที่ต้องไม่เกิน ${max} ตัวอักษร`);
+  return { description: trimmed };
+}
 
 export function makeBoard(theme: BoardTheme): BoardTemplate {
   const tiles = generateBoard(theme).map((tile) => {
@@ -81,7 +88,11 @@ export function parseClassicBoard(value: unknown): ClassicBoard {
       const tile = record(tiles[index]);
       if (tile.index !== index || tile.kind !== original.kind)
         throw new Error('ตำแหน่งหรือประเภทช่องไม่ตรงกับกระดาน');
-      const details = { name: label(tile.name), ...optionalImage('imageUrl', tile.imageUrl) };
+      const details = {
+        name: label(tile.name),
+        ...optionalText(tile.description),
+        ...optionalImage('imageUrl', tile.imageUrl),
+      };
       if (original.kind !== 'PROPERTY') return { ...original, ...details };
       const zone = zones.find((value) => value === tile.zone);
       if (!zone) throw new Error('โซนสีไม่ถูกต้อง');
@@ -125,7 +136,12 @@ export function upgradeBoard(old: BoardTemplate): ClassicBoard {
       }
       const previous = old.tiles.find((item) => item.kind === tile.kind);
       if (!previous) return tile;
-      return { ...tile, name: previous.name, ...optionalImage('imageUrl', previous.imageUrl) };
+      return {
+        ...tile,
+        name: previous.name,
+        ...optionalText(previous.description),
+        ...optionalImage('imageUrl', previous.imageUrl),
+      };
     }),
   };
 }
@@ -147,7 +163,11 @@ export function parseBoard(value: unknown): BoardTemplate {
       const tile = record(tiles[index]);
       if (tile.index !== index || tile.kind !== original.kind)
         throw new Error('ตำแหน่งหรือประเภทช่องไม่ตรงกับกระดาน');
-      const common = { name: label(tile.name), ...optionalImage('imageUrl', tile.imageUrl) };
+      const common = {
+        name: label(tile.name),
+        ...optionalText(tile.description),
+        ...optionalImage('imageUrl', tile.imageUrl),
+      };
       if (original.kind !== 'PROPERTY') return { ...original, ...common };
       return {
         ...original,

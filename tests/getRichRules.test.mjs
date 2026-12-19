@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClassic, play } from '../src/utils/classicSandbox.ts';
-import { makeClassicBoard } from '../src/utils/editorData.ts';
+import { importClassicBoard, makeClassicBoard } from '../src/utils/editorData.ts';
+import { sampleCards } from '../src/utils/sandbox.ts';
 import * as economy from '../src/utils/economy.ts';
 import { advance, timeout } from '../worker/src/roomEngine.ts';
 
@@ -238,4 +239,28 @@ test('SET_SPEED • เฉพาะหัวหน้าห้องปรับ
   room = advance(room, '0', { type: 'SET_SPEED', speed: 2, version: room.version }, 1000);
   assert.equal(room.game_state.speed, 2);
   assert.throws(() => advance(room, '0', { type: 'SET_SPEED', speed: 5, version: room.version }, 1000));
+});
+
+test('สถานที่รองรับ description + imageUrl, บันทึก lastLanded เมื่อเหยียบ และ sampleCards ไม่มีถอยหลัง', () => {
+  // sampleCards ต้องมีเฉพาะการ์ดเดินหน้า +2 ถึง +12 (11 ใบ) ไม่มีถอยหลัง
+  assert.equal(sampleCards.length, 11);
+  assert.ok(sampleCards.every((c) => c.steps >= 2 && c.steps <= 12));
+
+  // description + imageUrl ผ่าน parseClassicBoard / importClassicBoard ครบ
+  const board = makeClassicBoard('campus');
+  board.tiles[3] = {
+    ...board.tiles[3],
+    description: 'ศูนย์รวมร้านอร่อยประจำมหาวิทยาลัย',
+    imageUrl: 'https://example.com/food.webp',
+  };
+  const parsed = importClassicBoard(JSON.parse(JSON.stringify(board)));
+  assert.equal(parsed.tiles[3].description, 'ศูนย์รวมร้านอร่อยประจำมหาวิทยาลัย');
+  assert.equal(parsed.tiles[3].imageUrl, 'https://example.com/food.webp');
+
+  // เมื่อเดินเหยียบช่อง 3 ต้องบันทึก lastLanded เพื่อแสดงป๊อปอัพฝั่งขวา
+  let g = createClassic(2, 15, { board: parsed });
+  g = play(play(g, { type: 'roll', dice: [1, 2] }), { type: 'finish' });
+  assert.equal(g.lastLanded?.tileIndex, 3);
+  assert.equal(g.lastLanded?.playerId, '0');
+  assert.equal(g.board[3].description, 'ศูนย์รวมร้านอร่อยประจำมหาวิทยาลัย');
 });

@@ -172,6 +172,22 @@ export function BoardEditor({ active }: { active: boolean }) {
               onChange={(e) => update({ ...selected, name: e.target.value })}
             />
           </Field>
+          <Field name="รายละเอียดสถานที่ (ไม่บังคับ)">
+            <textarea
+              rows={3}
+              maxLength={280}
+              placeholder="อธิบายจุดเด่น เรื่องราว หรือข้อมูลของสถานที่นี้..."
+              value={selected.description ?? ''}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value) update({ ...selected, description: value });
+                else {
+                  const { description: _desc, ...rest } = selected;
+                  update(rest);
+                }
+              }}
+            />
+          </Field>
           {selected.kind === 'PROPERTY' && (
             <>
               <Field name="โซน">

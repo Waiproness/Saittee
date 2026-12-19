@@ -38,6 +38,7 @@ type DieFace = 1 | 2 | 3 | 4 | 5 | 6;
 export interface Classic extends GameState {
   log: string[];
   afterDebt?: 'tile' | 'end';
+  lastLanded?: { tileIndex: number; playerId: string; seq: number };
 }
 
 export const CHANCE_CARDS: readonly ChanceCard[] = [
@@ -446,6 +447,10 @@ function applyChance(game: Classic, card: ChanceCard): Classic {
 function land(game: Classic, chanceId?: ChanceEffect): Classic {
   const p = current(game);
   const tile = game.board[p.position]!;
+  game = {
+    ...game,
+    lastLanded: { tileIndex: tile.index, playerId: p.id, seq: (game.lastLanded?.seq ?? 0) + 1 },
+  };
   switch (tile.kind) {
     case 'START':
       return upgradableOnStart(game, p).length
