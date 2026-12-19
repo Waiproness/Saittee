@@ -1,0 +1,115 @@
+.lobby-shell {
+  max-width: 880px;
+  padding: clamp(16px, 4vw, 48px);
+  overflow-wrap: anywhere;
+}
+.lobby-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lobby-columns h2,
+.lobby-shell h2,
+.room-debt h2 {
+  font-size: 22px;
+  font-weight: 700;
+}
+.lineup {
+  background: linear-gradient(var(--sky), var(--horizon) 74%, var(--white));
+  height: clamp(215px, 26vw, 330px);
+  border-radius: 16px;
+  touch-action: none;
+  overflow: clip;
+}
+.room-code {
+  font: 900 24px var(--display);
+  background: var(--gold);
+  padding: 3px 12px;
+  border-radius: 10px;
+  user-select: all;
+}
+
+.room-card {
+  position: absolute;
+  top: 24%;
+  right: var(--edge);
+  padding: 14px;
+  max-height: 36dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  width: min(230px, 26vw);
+}
+.room-card strong {
+  font-size: 20px;
+}
+.room-debt button,
+.sync-status button {
+  background: var(--paper);
+  border: 2px solid var(--stroke);
+  padding: 9px 18px;
+  border-radius: 18px;
+  box-shadow: 0 3px 0 var(--stroke);
+  max-width: 100%;
+  min-height: 44px;
+}
+.room-debt {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.room-debt button {
+  margin-block: 5px;
+}
+@media (min-width: 951px) {
+  .classic .score {
+    width: clamp(232px, 19vw, 268px);
+  }
+}
+.classic .score h2 {
+  text-wrap: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.score .player-badge:not([hidden]) + .avatar {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .classic-log {
+    animation: slide-log 0.18s ease-out;
+  }
+  @keyframes slide-log {
+    from {
+      transform: translateX(-100%);
+      opacity: 0;
+    }
+  }
+}
+.sync-status {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 6px;
+  z-index: 4;
+  background: var(--shine);
+  padding: 8px 14px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.sync-status button {
+  margin-left: 10px;
+}
+.debt-backdrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+  z-index: 3;
+}
+.room-debt {
+  width: min(94vw, 500px);
+  max-height: 88dvh;
+  padding: 24px;
+}
+@media (max-width: 759px) {
+  .lobby-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

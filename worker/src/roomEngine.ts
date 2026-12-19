@@ -1,0 +1,152 @@
+import { play, current, type Action, type Classic } from '../../src/utils/classicSandbox.ts';
+import { parseCharacter } from '../../src/utils/editorData.ts';
+import type { Profile, Room } from '../../src/types/room.ts';
+type Input = Record<string, unknown>;
+
+function actionFor(game: Classic, input: Input): Action {
+  const { turn } = game;
+  const { type, index, kind, direction } = input;
+  switch (turn.phase) {
+    case 'WAITING_DRAW':
+      if (type === 'DRAW_CARD') return { type: 'draw' };
+      if (type === 'USE_HELPER' && (direction === 'forward' || direction === 'backward'))
+        return { type: 'draw', direction };
+      break;
+    case 'MOVING':
+      if (type === 'LAND') return { type: 'finish' };
+      break;
+    case 'OFFER':
+      if (type === 'PASS') return { type: 'pass' };
+      if (
+        type ===
+        { buy: 'BUY_PROPERTY', upgrade: 'UPGRADE_PROPERTY', takeover: 'TAKEOVER_PROPERTY' }[turn.offer]
+      )
+        return { type: 'accept' };
+      break;
+    case 'CHOOSING_WARP':
+    case 'CHOOSING_FESTIVAL':
+      if (
+        type === (turn.phase === 'CHOOSING_WARP' ? 'WARP_TO_TILE' : 'SET_FESTIVAL_X2') &&
+        typeof index === 'number' &&
+        Number.isInteger(index)
+      )
+        return { type: 'choose', index };
+      break;
+    case 'CHOOSING_ISLAND_RELEASE':
+      if (type === 'RELEASE' || type === 'SKIP') return { type: type === 'RELEASE' ? 'accept' : 'pass' };
+      break;
+    case 'RESOLVING_DEBT':
+      if (type === 'DECLARE_BANKRUPT') return { type: 'bankrupt' };
+      if (
+        type === 'SELL_ASSET_FOR_DEBT' &&
+        typeof index === 'number' &&
+        (kind === 'BUILDING' || kind === 'PROPERTY')
+      )
+        return { type: 'sell', index, kind };
+  }
+  throw new Error('คำสั่งไม่ตรงกับเทิร์น');
+}
+
+function commit(room: Room, game: Classic, now: number): Room {
+  const over = game.turn.phase === 'GAME_OVER';
+  const duration = game.turn.phase === 'MOVING' ? 9000 : 30000;
+  const deadline = now + duration;
+  if (game.turn.phase === 'WAITING_DRAW')
+    game = { ...game, turn: { phase: 'WAITING_DRAW', deadlineAt: deadline } };
+  return {
+    ...room,
+    game_state: game,
+    status: over ? 'GAME_OVER' : 'PLAYING',
+    version: room.version + 1,
+    deadline: over ? null : new Date(deadline).toISOString(),
+  };
+}
+
+export function join(room: Room, profile: Profile, character: unknown): Room {
+  if (room.member_ids.includes(profile.id)) return room;
+  if (room.status !== 'LOBBY' || room.member_ids.length >= room.max_players)
+    throw new Error('ห้องเต็มหรือเริ่มเกมแล้ว');
+  const game = room.game_state;
+  const player = {
+    ...game.players[0]!,
+    id: profile.id,
+    playerTag: profile.player_tag,
+    displayName: profile.display_name,
+    character: parseCharacter(character),
+  };
+  return {
+    ...room,
+    member_ids: [...room.member_ids, profile.id],
+    version: room.version + 1,
+    game_state: { ...game, players: [...game.players, player] },
+  };
+}
+
+export function advance(room: Room, id: string, input: Input, now: number): Room {
+  if (!room.member_ids.includes(id) || input.version !== room.version)
+    throw new Error('สถานะห้องเปลี่ยนแล้ว กรุณาลองอีกครั้ง');
+  const game = room.game_state;
+  if (
+    input.type === 'START_GAME' &&
+    room.status === 'LOBBY' &&
+    room.host_id === id &&
+    room.member_ids.length >= 2
+  ) {
+    return commit(
+      room,
+      { ...game, currentPlayerId: room.member_ids[0]!, turn: { phase: 'WAITING_DRAW', deadlineAt: 0 } },
+      now,
+    );
+  }
+  if (room.status !== 'PLAYING' || game.currentPlayerId !== id || now >= Date.parse(room.deadline!))
+    throw new Error('ยังไม่ถึงเทิร์นหรือหมดเวลาแล้ว');
+  if (game.turn.phase === 'MOVING' && game.turn.auto && input.type === 'LAND') return timeout(room, now);
+  const next = play(game, actionFor(game, input));
+  if (next === game) throw new Error('ใช้คำสั่งนี้ไม่ได้');
+  return commit(room, next, now);
+}
+
+// ให้เซิร์ฟเวอร์เล่นจนจบเทิร์นเมื่อหมดเวลา รวมถึงขายทรัพย์ชำระหนี้
+export function timeout(room: Room, now: number): Room {
+  let game = room.game_state;
+  // แสดงหน้าไพ่และเส้นทางก่อนเดินต่อ แม้เจ้าของเทิร์นจะหลุดไปแล้ว
+  if (game.turn.phase === 'WAITING_DRAW') {
+    const drawn = play(game, { type: 'draw' });
+    if (drawn.turn.phase !== 'MOVING') throw new Error('Draw failed');
+    const moving = commit(room, { ...drawn, turn: { ...drawn.turn, auto: true } }, now);
+    const duration = 2500 + drawn.turn.movement.path.length * 320;
+    return { ...moving, deadline: new Date(now + duration).toISOString() };
+  }
+  while (game.turnNumber === room.game_state.turnNumber && game.turn.phase !== 'GAME_OVER') {
+    const before = game;
+    switch (game.turn.phase) {
+      case 'MOVING':
+        game = play(game, { type: 'finish' });
+        break;
+      case 'CHOOSING_WARP':
+        game = play(game, { type: 'choose', index: 0 });
+        break;
+      case 'RESOLVING_DEBT': {
+        const player = current(game);
+        const tile = game.board.find((t) => t.kind === 'PROPERTY' && t.ownerId === player.id);
+        game = play(
+          game,
+          tile ? { type: 'sell', kind: 'PROPERTY', index: tile.index } : { type: 'bankrupt' },
+        );
+        break;
+      }
+      default:
+        game = play(game, { type: 'pass' });
+    }
+    if (game === before) throw new Error('Invalid timeout state');
+  }
+  return commit(room, game, now);
+}
+
+export function migrate(room: Room, online: string[]) {
+  const ids = room.member_ids;
+  const start = ids.indexOf(room.host_id) + 1;
+  const host = [...ids.slice(start), ...ids.slice(0, start)].find((id) => online.includes(id));
+  if (!host || host === room.host_id) return room;
+  return { ...room, host_id: host, version: room.version + 1 };
+}

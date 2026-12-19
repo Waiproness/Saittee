@@ -1,0 +1,46 @@
+/* Hallmark · shape: app screen · Campus Go! Studio */
+.studio { background: var(--horizon); }
+.studio-shell { max-width: 1220px; padding: clamp(16px, 4vw, 56px); }
+.studio h1 { font: 900 clamp(26px,4vw,42px) var(--display); overflow-wrap: break-word; text-wrap: balance; }
+.studio-nav { margin: 24px 0 12px; }
+.studio :is(button, .studio-link, .studio-import) {
+  min-height: 44px; padding: 8px 16px; border: 1px solid var(--line);
+  background: var(--paper); border-radius: 12px; cursor: pointer;
+}
+.studio :is(button, a, input, select, textarea):focus-visible, .studio-import:focus-within {
+  outline: 3px solid var(--stroke); outline-offset: 2px;
+}
+.studio [aria-pressed=true], .studio .studio-primary { background: var(--gold); border-color: var(--stroke); }
+.studio button:disabled { background: var(--line); color: var(--ink); cursor: not-allowed; }
+.studio :is(button:not(:disabled), a):active { transform: translateY(2px); }
+.studio-toolbar { margin: 20px 0 12px; }
+.studio-toolbar h2 { font-size: 26px; margin-bottom: 8px; }
+.studio-split { display: grid; grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); gap: 16px; }
+.studio-deck { grid-template-columns: minmax(0,.85fr) minmax(0,1fr); }
+.studio-pane, .studio-preview { padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); min-width: 0; }
+.studio-preview { height: clamp(350px,51vw,580px); padding: 0; background: var(--sky); overflow: clip; touch-action: none; }
+.studio :is(input:not([type=file]), textarea, select) {
+  width: 100%; padding: 8px 12px; min-height: 42px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--white); font: inherit;
+}
+.studio input[type=color] { padding: 4px; cursor: pointer; }
+.studio-import { position: relative; }
+.studio-import input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.studio-warning { background: var(--shine); padding: 12px 16px; border-radius: 8px; margin-bottom: 12px; }
+.studio-status { min-height: 24px; overflow-wrap: anywhere; }
+.studio-list { overflow: auto; max-height: 430px; display: grid; gap: 8px; padding: 4px; }
+.studio-list button { display: flex; justify-content: space-between; gap: 8px; text-align: left; }
+.studio-list span { overflow-wrap: anywhere; }
+.studio-image { display: block; width: 100%; max-width: 200px; max-height: 120px; object-fit: contain; border-radius: 8px; }
+.player-badge { width: 48px; height: 48px; object-fit: cover; border-radius: 50%; }
+.player-name, .turn strong { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+  .studio-split { grid-template-columns: minmax(0,1fr); }
+  .studio-preview { height: 340px; }
+  .studio-list { max-height: 220px; }
+  .player-badge { width: 26px; height: 26px; }
+  .player-name { max-width: 55px; }
+}
+@media (max-width: 390px) {
+  .tools .view { font-size: 0; gap: 0; }
+}

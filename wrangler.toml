@@ -1,0 +1,28 @@
+name = "saittee"
+main = "worker/src/index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = true
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "saittee"
+database_id = "ee5f80bf-8d62-419d-918a-316af9bc37f6"
+
+# ใช้ตาราง assets ใน D1 แทน R2 (เปิดใช้ R2 ได้ภายหลังโดย uncomment บล็อกนี้)
+# [[r2_buckets]]
+# binding = "ASSETS_BUCKET"
+# bucket_name = "game-assets"
+
+[[durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "GameRoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoomDO"]
