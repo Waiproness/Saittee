@@ -113,6 +113,16 @@ export function advance(room: Room, id: string, input: Input, now: number): Room
   if (!room.member_ids.includes(id) || input.version !== room.version)
     throw new Error('สถานะห้องเปลี่ยนแล้ว กรุณาลองอีกครั้ง');
   const game = room.game_state;
+  if (input.type === 'SET_SPEED') {
+    if (room.host_id !== id) throw new Error('เฉพาะหัวหน้าห้องเท่านั้นที่ปรับความเร็วได้');
+    if (input.speed !== 1 && input.speed !== 1.5 && input.speed !== 2)
+      throw new Error('ความเร็วไม่ถูกต้อง');
+    return {
+      ...room,
+      version: room.version + 1,
+      game_state: { ...game, speed: input.speed },
+    };
+  }
   if (
     input.type === 'START_GAME' &&
     room.status === 'LOBBY' &&
@@ -141,7 +151,8 @@ export function timeout(room: Room, now: number): Room {
     const drawn = play(game, { type: 'draw' });
     if (drawn.turn.phase !== 'MOVING') throw new Error('Draw failed');
     const moving = commit(room, { ...drawn, turn: { ...drawn.turn, auto: true } }, now);
-    const duration = 2500 + drawn.turn.movement.path.length * 320;
+    const spd = room.game_state.speed ?? 1;
+    const duration = Math.round((2500 + drawn.turn.movement.path.length * 320) / spd);
     return { ...moving, deadline: new Date(now + duration).toISOString() };
   }
   while (game.turnNumber === room.game_state.turnNumber && game.turn.phase !== 'GAME_OVER') {

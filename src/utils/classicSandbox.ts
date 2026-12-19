@@ -3,8 +3,10 @@ import type {
   CardSteps,
   ChanceCard,
   ChanceEffect,
+  DeckState,
   DiceRoll,
   EventCard,
+  GameSpeed,
   GameState,
   Player,
   RoundLimit,
@@ -124,6 +126,7 @@ export function createClassic(count: number, roundLimit: RoundLimit, custom: Cla
     roundLimit,
     currentPlayerId: '0',
     turnNumber: 1,
+    speed: 1,
     turn: { phase: 'WAITING_DRAW', deadlineAt: 0 },
     deck: createDeck(custom.deck ?? sampleCards),
     log: [],
@@ -176,6 +179,44 @@ export function drawClassic(game: Classic, direction?: Direction): Classic {
   );
 }
 
+function pickCardForSteps(
+  deck: DeckState,
+  steps: CardSteps,
+  dice: DiceRoll,
+  escape = false,
+): { card: EventCard; deck: DeckState } {
+  const drawIdx = deck.drawPile.findIndex((c) => c.steps === steps);
+  if (drawIdx >= 0) {
+    const drawPile = [...deck.drawPile];
+    const [card] = drawPile.splice(drawIdx, 1);
+    return { card: card!, deck: { drawPile, discardPile: [...deck.discardPile, card!] } };
+  }
+  const discIdx = deck.discardPile.findIndex((c) => c.steps === steps);
+  if (discIdx >= 0) {
+    const discardPile = [...deck.discardPile];
+    const [card] = discardPile.splice(discIdx, 1);
+    discardPile.push(card!);
+    return { card: card!, deck: { drawPile: deck.drawPile, discardPile } };
+  }
+  return {
+    card: {
+      id: (escape ? 'dice-escape-' : 'dice-') + steps,
+      steps,
+      title: escape
+        ? `เบิ้ล ${dice.d1}+${dice.d2} หลุดเกาะ!`
+        : dice.isDouble
+          ? `เบิ้ล ${dice.d1}+${dice.d2}!`
+          : `เดินหน้า ${steps} ก้าว`,
+      description: escape
+        ? `ทอยเบิ้ลหนีเกาะฟรี เดินต่อ ${steps} ก้าว`
+        : dice.isDouble
+          ? `เดิน ${steps} ก้าว • จบตานี้ได้ทอยต่อ!`
+          : `ผลจากลูกเต๋า ${dice.d1} + ${dice.d2}`,
+    },
+    deck,
+  };
+}
+
 export function rollClassic(
   game: Classic,
   parity?: DiceParity,
@@ -187,17 +228,12 @@ export function rollClassic(
     const sum = (dice.d1 + dice.d2) as CardSteps;
     if (dice.isDouble) {
       const movement = calculateMovement(p.position, sum);
-      const card: EventCard = {
-        id: 'dice-escape',
-        steps: sum,
-        title: `🎲 เบิ้ล ${dice.d1}+${dice.d2} หลุดเกาะ!`,
-        description: `ทอยเบิ้ลหนีเกาะฟรี เดินต่อ ${sum} ก้าว`,
-      };
+      const { card, deck } = pickCardForSteps(game.deck, sum, dice, true);
       return update(
-        game,
+        { ...game, deck },
         { ...p, skipTurns: 0, doublesCount: 0 },
         { phase: 'MOVING', card, movement, dice },
-        `🎲 ทอยเบิ้ล ${dice.d1}+${dice.d2} หลุดจากเกาะร้างฟรี!`,
+        `🎲 ทอยเบิ้ล ${dice.d1}+${dice.d2} หลุดเกาะฟรี! • การ์ด: ${card.title}`,
       );
     }
     const left = Math.max(0, p.skipTurns - 1);
@@ -228,17 +264,12 @@ export function rollClassic(
     );
   }
   const movement = calculateMovement(p.position, sum);
-  const card: EventCard = {
-    id: 'dice',
-    steps: sum,
-    title: dice.isDouble ? `🎲 เบิ้ล ${dice.d1}+${dice.d2}!` : `🎲 ลูกเต๋า ${dice.d1}+${dice.d2}`,
-    description: dice.isDouble ? `เดิน ${sum} ก้าว • จบตานี้ได้ทอยต่อ!` : `เดินหน้า ${sum} ก้าว`,
-  };
+  const { card, deck } = pickCardForSteps(game.deck, sum, dice);
   return update(
-    game,
+    { ...game, deck },
     { ...p, doublesCount: doubles, helperUsesLeft },
     { phase: 'MOVING', card, movement, dice },
-    `🎲 ทอยเต๋า ${dice.d1}+${dice.d2} = ${sum} ก้าว${dice.isDouble ? ` (เบิ้ลครั้งที่ ${doubles}!)` : ''}`,
+    `🎲 ทอยเต๋า ${dice.d1}+${dice.d2} = ${sum} • การ์ด: ${card.title}${dice.isDouble ? ` (เบิ้ล ×${doubles}!)` : ''}`,
   );
 }
 
@@ -462,6 +493,7 @@ function land(game: Classic, chanceId?: ChanceEffect): Classic {
 export type Action =
   | { type: 'draw'; direction?: Direction }
   | { type: 'roll'; parity?: DiceParity; dice?: readonly [DieFace, DieFace] }
+  | { type: 'speed'; speed: GameSpeed }
   | { type: 'finish'; chanceId?: ChanceEffect }
   | { type: 'pass' | 'bankrupt' }
   | { type: 'accept'; level?: BuildingLevel }
@@ -470,6 +502,7 @@ export type Action =
   | { type: 'sell'; index: number; kind: 'PROPERTY' | 'BUILDING' };
 
 export function play(game: Classic, action: Action): Classic {
+  if (action.type === 'speed') return { ...game, speed: action.speed };
   const p = current(game);
   const turn = game.turn;
   if (action.type === 'draw') return drawClassic(game, action.direction);

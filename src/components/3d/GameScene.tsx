@@ -93,6 +93,7 @@ function Board({ onReady, game, emote, revealing, follow, selected, onSelect, on
   useEffect(()=>{ onReady?.(); },[onReady]);
   const tracking = useMemo(() => new Vector3(), []);
   const classic = game.board.length===classicLayout.length;
+  const speed = 'speed' in game && game.speed ? game.speed : 1;
   const layout=classic?classicLayout:originalLayout;
   const turn = game.turn;
   const playing = turn.phase === 'MOVING';
@@ -123,11 +124,11 @@ function Board({ onReady, game, emote, revealing, follow, selected, onSelect, on
       const active = player.id === game.currentPlayerId;
       const offset = pawnOffset(game, player.id, player.position);
       return <PlayerPawn emote={emote?.id===player.id?emote.icon:undefined} key={player.id} color={player.character.color} offset={offset}
-        shape={player.character.shape}
+        shape={player.character.shape} speed={speed}
         position={layout[player.position]!.position} active={active} tracking={tracking}
         pathCoords={active ? path : idle} onMoveComplete={onMoveComplete} />;
     })}
-    <CardDeck3D classic={classic} card={playing && revealing ? turn.card : null} onDraw={onDraw} onReveal={onReveal} />
+    <CardDeck3D classic={classic} speed={speed} card={playing && revealing ? turn.card : null} onDraw={onDraw} onReveal={onReveal} />
     <CameraDirector classic={classic} tracking={tracking} moving={follow && moving} locked={playing} />
   </>;
 }

@@ -4,6 +4,7 @@ export const icons = ['😍', '🤣', '😭', '😎', '😤', '🎉'];
 export const commands = {
   start: 'START_GAME',
   leave: 'LEAVE_ROOM',
+  speed: 'SET_SPEED',
   draw: 'DRAW_CARD',
   roll: 'ROLL_DICE',
   land: 'LAND',

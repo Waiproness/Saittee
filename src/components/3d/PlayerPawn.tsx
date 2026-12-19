@@ -15,13 +15,14 @@ interface PawnProps {
   active: boolean;
   emote?: string | undefined;
   tracking: Vector3;
+  speed?: number;
   onMoveComplete: () => void;
 }
 
 const HOP_HEIGHT = .92;
 const HOP_SECONDS = .31;
 
-export function PlayerPawn({ emote, color, shape = 'pawn', position, offset, pathCoords, active, tracking, onMoveComplete }: PawnProps) {
+export function PlayerPawn({ emote, color, shape = 'pawn', position, offset, pathCoords, active, tracking, speed = 1, onMoveComplete }: PawnProps) {
   const pawn = useRef<Group>(null!);
   const body = useRef<Group>(null!);
   const elapsed = useRef(0);
@@ -41,7 +42,7 @@ export function PlayerPawn({ emote, color, shape = 'pawn', position, offset, pat
       return;
     }
     // จำกัดเดลตาเมื่อกลับจากแท็บอื่น เพื่อให้เห็นทุกก้าว
-    elapsed.current += Math.min(delta, .08);
+    elapsed.current += Math.min(delta, .08) * speed;
     const progress = elapsed.current / (reduced ? .09 : HOP_SECONDS);
     const step = Math.min(Math.floor(progress), pathCoords.length-1);
     const t = Math.min(1, progress-step);

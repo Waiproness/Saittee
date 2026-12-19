@@ -24,6 +24,23 @@
   color: var(--ink);
   font: 500 16px var(--body);
 }
+:root[data-theme='dark'] {
+  --sky: #0f172a;
+  --horizon: #111827;
+  --shade: #00000078;
+  --ink: #f1f5f9;
+  --stroke: #64748b;
+  --white: #0f172a;
+  --paper: #1e293b;
+  --line: #334155;
+  --gold: #eab308;
+  --shine: #713f12;
+  --orange: #d97706;
+  --coral: #fb7185;
+  --surface: #1e293be0;
+  --scrim: #020617a8;
+  color-scheme: dark;
+}
 html, body { overflow-x: clip; margin: 0; }
 button { cursor: pointer; font: inherit; }
 button:focus-visible { outline: 4px solid var(--stroke); outline-offset: 5px; }

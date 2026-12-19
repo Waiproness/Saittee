@@ -1,6 +1,7 @@
 export type BoardTheme = 'campus' | 'gamer' | 'city';
 export type PropertyZone = 'green' | 'blue' | 'orange' | 'red' | 'purple' | 'pink' | 'teal' | 'yellow';
 export type RoundLimit = 0 | 15 | 20;
+export type GameSpeed = 1 | 1.5 | 2;
 export type HelperUses = 0 | 1 | 2 | 3;
 export type BuildingLevel = 0 | 1 | 2 | 3;
 export type PlayerId = string;
@@ -144,6 +145,7 @@ export interface GameState {
   turnNumber: number;
   round: number; // หนึ่งรอบจบเมื่อผู้เล่นที่ยังอยู่เล่นครบทุกคน
   roundLimit: RoundLimit;
+  speed?: GameSpeed;
   turn: TurnState;
 }
 

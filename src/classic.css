@@ -549,3 +549,49 @@
     top: 152px;
   }
 }
+
+:root[data-theme='dark'] .classic {
+  background: #0f2922;
+}
+:root[data-theme='dark'] .score[aria-current='true'] {
+  background: linear-gradient(#facc15, #ca8a04);
+  color: #18181b;
+}
+:root[data-theme='dark'] .draw-zone .classic-draw,
+:root[data-theme='dark'] .classic-choice button:first-of-type:not([aria-pressed]):not(.close),
+:root[data-theme='dark'] .classic-choice button[aria-pressed='true'],
+:root[data-theme='dark'] .studio [aria-pressed='true'],
+:root[data-theme='dark'] .studio .studio-primary,
+:root[data-theme='dark'] .room-code,
+:root[data-theme='dark'] .victory-badge,
+:root[data-theme='dark'] .gameover-row.winner {
+  color: #18181b;
+}
+:root[data-theme='dark'] .rank {
+  background: #020617;
+  color: #f8fafc;
+}
+:root[data-theme='dark'] .draw-zone small {
+  background: #020617;
+  color: #f8fafc;
+}
+:root[data-theme='dark'] .event-toast {
+  background: #1e293b;
+  color: #fef08a;
+}
+:root[data-theme='dark'] .victory-warn {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+:root[data-theme='dark'] .chance-good {
+  background: linear-gradient(180deg, #422006 0%, #1e293b 100%);
+}
+:root[data-theme='dark'] .chance-bad {
+  background: linear-gradient(180deg, #450a0a 0%, #1e293b 100%);
+}
+:root[data-theme='dark'] .gameover-row {
+  background: #0f172acc;
+}
+:root[data-theme='dark'] .die-face {
+  color: #fef08a;
+}

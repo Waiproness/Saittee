@@ -9,10 +9,14 @@ import { type Connection, useRoomSync } from '../hooks/useRoomSync';
 import { makeClassicBoard, importClassicBoard, parseCharacter, parseDeck, themes } from '../utils/editorData';
 import { readLibrary } from '../utils/customLibrary';
 import { sampleCards } from '../utils/sandbox';
-import type { BoardTemplate, Character, EventCard } from '../types/game';
+import type { BoardTemplate, Character, EventCard, GameSpeed } from '../types/game';
 import type { Profile } from '../types/room';
 import { RoomGame } from './RoomGame';
+import { useTheme } from '../utils/theme';
+import { Gauge, Moon, Sun } from 'lucide-react';
 import '../online.css';
+
+const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
 const tracking = new Vector3();
 function Lineup({ characters }: { characters: readonly Character[] }) {
@@ -120,19 +124,31 @@ function RoomView({
     );
   const game = room.game_state;
   const host = profile.id === room.host_id;
+  const speed: GameSpeed = game.speed ?? 1;
+  const [theme, toggleTheme] = useTheme();
   return (
     <>
       {game.turn.phase === 'LOBBY' ? (
         <main className="studio min-h-dvh">
           <section className="lobby-shell mx-auto">
-            <h1>{room.room_name}</h1>
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <h1>{room.room_name}</h1>
+              <button
+                type="button"
+                className="inline-flex items-center gap-2"
+                onClick={toggleTheme}
+              >
+                {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+                {theme === 'dark' ? 'โทนสว่าง' : 'โทนมืด'}
+              </button>
+            </div>
             <div className="flex flex-wrap justify-between items-center gap-3 my-5">
               <h2>
                 Room Code <span className="room-code">{room.room_code}</span>
               </h2>
               <p>
                 {game.players.length}/{room.max_players} คน •{' '}
-                {room.turn_limit ? room.turn_limit + ' รอบ' : 'Last Man Standing'}
+                {room.turn_limit ? room.turn_limit + ' รอบ' : 'Last Man Standing'} • ⚡ {speed}x
               </p>
             </div>
             <Lineup characters={game.players.map((player) => player.character)} />
@@ -147,6 +163,27 @@ function RoomView({
                 </li>
               ))}
             </ul>
+            <div className="studio-pane my-4 flex flex-wrap items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <Gauge size={18} /> ความเร็วเกม: {speed}x
+                {!host && <small className="opacity-75">(ปรับได้เฉพาะหัวหน้าห้อง)</small>}
+              </span>
+              {host && (
+                <div className="flex gap-2">
+                  {SPEEDS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      disabled={pending}
+                      aria-pressed={speed === s}
+                      onClick={() => void send('speed', { speed: s })}
+                    >
+                      {s}x
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap gap-3 items-center">
               {host ? (
                 <button
@@ -179,6 +216,7 @@ function RoomView({
 }
 
 export function LobbyPage() {
+  const [theme, toggleTheme] = useTheme();
   const [profile, setProfile] = useState<Profile>();
   const [library, setLibrary] = useState<Library>();
   const [room, setRoom] = useState<Connection>();
@@ -270,7 +308,15 @@ export function LobbyPage() {
       <div className="studio-shell mx-auto">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1>เล่นกับเพื่อน</h1>
-          <nav className="flex gap-2">
+          <nav className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="inline-flex items-center gap-2"
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              {theme === 'dark' ? 'โทนสว่าง' : 'โทนมืด'}
+            </button>
             <a className="studio-link" href="#studio">
               Studio
             </a>

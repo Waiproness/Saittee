@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameScene } from '../components/3d/GameScene';
 import { GameHud } from '../components/hud/GameHud';
 import { createClassic, play, type Action } from '../utils/classicSandbox';
@@ -25,13 +25,19 @@ export function GamePage() {
     return () => clearTimeout(timer);
   }, [emote]);
 
-  function act(action: Action) {
-    const next = play(game, action);
-    if (next === game) return;
-    setSelected(null);
-    setRevealing(next.turn.phase === 'MOVING');
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  const act = useCallback((action: Action) => {
+    const prev = gameRef.current;
+    const next = play(prev, action);
+    if (next === prev) return;
+    gameRef.current = next;
+    if (action.type !== 'speed') {
+      setSelected(null);
+      setRevealing(next.turn.phase === 'MOVING');
+    }
     setGame(next);
-  }
+  }, []);
 
   function restart(count: number, limit: RoundLimit, selectedContent: Selection) {
     setSelection(selectedContent);

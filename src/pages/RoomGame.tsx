@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { GameScene } from '../components/3d/GameScene';
-import { Camera, Timer, Volume2, VolumeX } from 'lucide-react';
+import { Camera, Gauge, Moon, Sun, Timer, Volume2, VolumeX } from 'lucide-react';
 import { CenterBoardHUD } from '../components/hud/CenterBoardHUD';
 import { EmoteBar } from '../components/hud/EmoteBar';
 import type { DiceParity, Direction } from '../utils/classicSandbox';
@@ -10,9 +10,13 @@ import { CardOverlay } from '../components/hud/CardOverlay';
 import { DebtModal } from '../components/hud/DebtModal';
 import { EventFeed, TurnChoicePanel } from '../components/hud/TurnActions';
 import { ImagePreview } from '../components/editor/EditorControls';
+import type { GameSpeed } from '../types/game';
 import type { Room, SendAction } from '../types/room';
 import { getRent, hasColorMonopoly } from '../utils/economy';
 import { isMuted, toggleMute } from '../utils/sfx';
+import { useTheme } from '../utils/theme';
+
+const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
 interface Props {
   room: Room;
@@ -32,6 +36,10 @@ export function RoomGame({ room, userId, online, seconds, pending, send, emote, 
   const [selected, setSelected] = useState<number | null>(null);
   const [follow, setFollow] = useState(true);
   const [muted, setMuted] = useState(isMuted);
+  const [theme, toggleTheme] = useTheme();
+  const isHost = userId === room.host_id;
+  const speed: GameSpeed = game.speed ?? 1;
+  const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
   const active = game.players.find((p) => p.id === game.currentPlayerId)!;
   const mine = active.id === userId;
   const waiting = turn.phase === 'WAITING_DRAW';
@@ -86,6 +94,27 @@ export function RoomGame({ room, userId, online, seconds, pending, send, emote, 
       <footer className="classic-tools">
         <button className="panel" disabled={turn.phase === 'MOVING'} onClick={() => setFollow(!follow)}>
           <Camera size={18} /> {follow ? 'Follow' : 'Overview'}
+        </button>
+        {isHost ? (
+          <button
+            className="panel"
+            disabled={pending}
+            title="ปรับความเร็วเกม (เฉพาะหัวหน้าห้อง)"
+            onClick={() => void send('speed', { speed: nextSpeed })}
+          >
+            <Gauge size={18} /> {speed}x
+          </button>
+        ) : (
+          <span className="panel px-3 py-2 inline-flex items-center gap-1" title="ความเร็วเกม (ปรับได้เฉพาะหัวหน้าห้อง)">
+            <Gauge size={16} /> {speed}x
+          </span>
+        )}
+        <button
+          className="panel"
+          aria-label={theme === 'dark' ? 'เปลี่ยนเป็นโทนสว่าง' : 'เปลี่ยนเป็นโทนมืด'}
+          onClick={toggleTheme}
+        >
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         </button>
         <button
           className="panel"

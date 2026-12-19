@@ -8,6 +8,7 @@ interface DeckProps {
   card: EventCard | null;
   onDraw: () => void;
   classic?: boolean;
+  speed?: number;
   onReveal: () => void;
 }
 
@@ -110,7 +111,7 @@ function Print({ card }: { card: EventCard | null }) {
   </mesh>;
 }
 
-function Reveal({ card, onReveal, classic }: { classic: boolean; card: EventCard; onReveal: () => void }) {
+function Reveal({ card, onReveal, classic, speed = 1 }: { classic: boolean; card: EventCard; speed?: number; onReveal: () => void }) {
   const group = useRef<Group>(null!);
   const time = useRef(0);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -119,7 +120,7 @@ function Reveal({ card, onReveal, classic }: { classic: boolean; card: EventCard
   const axis = useMemo(() => new Vector3(0,1,0), []);
   useFrame(({ camera, size }, delta) => {
     if (time.current >= 2.25) return;
-    time.current += Math.min(.1,delta);
+    time.current += Math.min(.1, delta) * speed;
     const rise = MathUtils.smoothstep(time.current,0,.57);
     const fall = MathUtils.smoothstep(time.current,1.96,2.25);
     const t = reduced ? 1 : rise - fall;
@@ -143,7 +144,7 @@ function Reveal({ card, onReveal, classic }: { classic: boolean; card: EventCard
   </group>;
 }
 
-export function CardDeck3D({ classic, card, onDraw, onReveal }: DeckProps) {
+export function CardDeck3D({ classic, card, speed = 1, onDraw, onReveal }: DeckProps) {
   return <>
     <group rotation-y={classic?Math.PI/4:0} position={classic?[-1.45,0,-1.45]:[0,0,0]}>
     <group rotation-x={-Math.PI/2} position-y={.03} onClick={(event) => {
@@ -157,6 +158,6 @@ export function CardDeck3D({ classic, card, onDraw, onReveal }: DeckProps) {
       <group position-z={.45}><Print card={null} /></group>
     </group>
     </group>
-    {card && <Reveal classic={!!classic} card={card} onReveal={onReveal} />}
+    {card && <Reveal classic={!!classic} card={card} speed={speed} onReveal={onReveal} />}
   </>;
 }

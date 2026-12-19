@@ -183,3 +183,59 @@ test('Online RoomEngine • รองรับ ROLL_DICE และ timeout อ�
   assert.equal(resolved.game_state.players[0].cash, 10800);
   assert.equal(resolved.game_state.turn.phase, 'WAITING_DRAW');
 });
+
+test('ทอยลูกเต๋า 2 ลูก • เปิดการ์ดเหตุการณ์ตรงตามแต้มที่ได้จริง + ใช้ moneyDelta ของการ์ด', () => {
+  const g = freshGame();
+  // แต้ม 3+4 = 7 ต้องดึงการ์ด 'รุ่นพี่ใจดี' (steps = 7) จากสำรับ
+  const r7 = play(g, { type: 'roll', dice: [3, 4] });
+  assert.equal(r7.turn.phase, 'MOVING');
+  assert.equal(r7.turn.card.steps, 7);
+  assert.equal(r7.turn.card.title, 'รุ่นพี่ใจดี');
+
+  // ทดสอบการ์ดในสำรับที่มี moneyDelta เมื่อทอยได้แต้มตรงกัน
+  const customDeck = g.deck.drawPile.map((c) => (c.steps === 5 ? { ...c, title: 'โบนัสพิเศษ', moneyDelta: 777 } : c));
+  const r5 = play({ ...g, deck: { drawPile: customDeck, discardPile: [] } }, { type: 'roll', dice: [2, 3] });
+  assert.equal(r5.turn.card.title, 'โบนัสพิเศษ');
+  const landed = play(r5, { type: 'finish' });
+  assert.equal(landed.players[0].cash, 10777);
+});
+
+test('ลำดับเทิร์น 4 ผู้เล่นตอนทอยหนีเกาะไม่เบิ้ล • ต้องเดินหน้าไปผู้เล่นถัดไปเสมอ ไม่ย้อนกลับ', () => {
+  const base = createClassic(4, 15, { board: makeClassicBoard('campus') });
+  for (const idx of [0, 1, 2, 3]) {
+    const id = String(idx);
+    const expectedNext = String((idx + 1) % 4);
+    const onIsland = {
+      ...base,
+      currentPlayerId: id,
+      players: base.players.map((p) => (p.id === id ? { ...p, position: 8, skipTurns: 3 } : p)),
+      turn: { phase: 'CHOOSING_ISLAND_RELEASE' },
+    };
+    const failed = play(onIsland, { type: 'roll', dice: [2, 5] });
+    assert.equal(failed.currentPlayerId, expectedNext);
+    assert.equal(failed.players[idx].skipTurns, 2);
+  }
+});
+
+test('SET_SPEED • เฉพาะหัวหน้าห้องปรับความเร็วได้ทั้งตอนรอและระหว่างเกม ผู้เล่นอื่นต้องถูกปฏิเสธ', () => {
+  let room = {
+    room_code: '654321',
+    room_name: 'Speed Room',
+    board_id: null,
+    deck_id: null,
+    host_id: '0',
+    member_ids: ['0', '1'],
+    max_players: 2,
+    turn_limit: 15,
+    version: 1,
+    status: 'PLAYING',
+    deadline: new Date(30000).toISOString(),
+    game_state: { ...freshGame(), currentPlayerId: '1' },
+  };
+  // ผู้เล่น 1 (ไม่ใช่ host) ปรับความเร็วไม่ได้
+  assert.throws(() => advance(room, '1', { type: 'SET_SPEED', speed: 2, version: room.version }, 1000));
+  // ผู้เล่น 0 (host) ปรับได้แม้ไม่ใช่เทิร์นตัวเอง
+  room = advance(room, '0', { type: 'SET_SPEED', speed: 2, version: room.version }, 1000);
+  assert.equal(room.game_state.speed, 2);
+  assert.throws(() => advance(room, '0', { type: 'SET_SPEED', speed: 5, version: room.version }, 1000));
+});

@@ -6,12 +6,15 @@ import { GameLog } from './GameLog';
 import { EmoteBar } from './EmoteBar';
 import { CardOverlay } from './CardOverlay';
 import { EventFeed, TurnChoicePanel } from './TurnActions';
-import { Camera, Settings, Timer, Volume2, VolumeX, X } from 'lucide-react';
-import type { RoundLimit } from '../../types/game';
+import { Camera, Gauge, Moon, Settings, Sun, Timer, Volume2, VolumeX, X } from 'lucide-react';
+import type { GameSpeed, RoundLimit } from '../../types/game';
 import { current, type Classic, type Action } from '../../utils/classicSandbox';
 import { getRent, getBankSaleValue, hasColorMonopoly } from '../../utils/economy';
 import { isMuted, toggleMute } from '../../utils/sfx';
+import { useTheme } from '../../utils/theme';
 import { ImagePreview } from '../editor/EditorControls';
+
+const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
 interface Props {
   game: Classic;
@@ -62,6 +65,9 @@ export function GameHud({
 }: Props) {
   const [panel, setPanel] = useState<'log' | 'emote' | null>(null);
   const [muted, setMuted] = useState(isMuted);
+  const [theme, toggleTheme] = useTheme();
+  const speed: GameSpeed = game.speed ?? 1;
+  const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
   const [count, setCount] = useState(game.players.length);
   const [limit, setLimit] = useState(game.roundLimit);
   const [selectedContent, setSelectedContent] = useState(selection);
@@ -98,6 +104,20 @@ export function GameHud({
         <button className="panel" disabled={moving} onClick={toggle}>
           <Camera size={18} />
           {follow ? 'Follow' : 'Overview'}
+        </button>
+        <button
+          className="panel"
+          title="ปรับความเร็วในการเล่น"
+          onClick={() => act({ type: 'speed', speed: nextSpeed })}
+        >
+          <Gauge size={18} /> {speed}x
+        </button>
+        <button
+          className="panel"
+          aria-label={theme === 'dark' ? 'เปลี่ยนเป็นโทนสว่าง' : 'เปลี่ยนเป็นโทนมืด'}
+          onClick={toggleTheme}
+        >
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         </button>
         <button
           className="panel"
