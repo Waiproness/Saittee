@@ -107,6 +107,7 @@ function RoomView({
   leave: (error?: string) => void;
 }) {
   const sync = useRoomSync(profile, initial, leave);
+  const [theme, toggleTheme] = useTheme();
   const { room, online, pending, send } = sync;
   if (!room)
     return (
@@ -125,7 +126,6 @@ function RoomView({
   const game = room.game_state;
   const host = profile.id === room.host_id;
   const speed: GameSpeed = game.speed ?? 1;
-  const [theme, toggleTheme] = useTheme();
   return (
     <>
       {game.turn.phase === 'LOBBY' ? (
