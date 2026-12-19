@@ -1,11 +1,20 @@
-import type { EventCard } from '../../types/game';
+import type { DiceRoll, EventCard } from '../../types/game';
 
-export function CardOverlay({ card }: { card: EventCard }) {
+const FACES = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'] as const;
+
+export function CardOverlay({ card, dice }: { card: EventCard; dice?: DiceRoll | undefined }) {
   return (
     <aside role="status" className="room-card panel">
+      {dice && (
+        <div className="dice-banner">
+          <span className="die-face">{FACES[dice.d1]}</span>
+          <span className="die-face">{FACES[dice.d2]}</span>
+          {dice.isDouble && <b className="double-tag">DOUBLE!</b>}
+        </div>
+      )}
       <strong>
-        {card.title} {card.steps > 0 ? '+' : ''}
-        {card.steps} ก้าว
+        {card.title} ({card.steps > 0 ? '+' : ''}
+        {card.steps} ก้าว)
       </strong>
       {card.imageUrl && (
         <img

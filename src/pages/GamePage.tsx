@@ -42,7 +42,7 @@ export function GamePage() {
     setEmote(null);
   }
 
-  const draw = () => act({ type: 'draw' });
+  const draw = () => act({ type: 'roll' });
   return (
     <main className="classic relative isolate h-dvh overflow-hidden">
       <section className="classic-scene absolute inset-0" aria-label="กระดาน 32 ช่อง">

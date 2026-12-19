@@ -1,6 +1,7 @@
 node_modules/
 .wrangler/
 .hallmark/
+.codegraph/
 .dev.vars*
 dist/
 .env

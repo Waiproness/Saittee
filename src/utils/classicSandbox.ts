@@ -1,15 +1,77 @@
-import type { GameState, Player, RoundLimit, TileData, TurnState } from '../types/game.ts';
+import type {
+  BuildingLevel,
+  CardSteps,
+  ChanceCard,
+  ChanceEffect,
+  DiceRoll,
+  EventCard,
+  GameState,
+  Player,
+  RoundLimit,
+  TileData,
+  TurnState,
+} from '../types/game.ts';
 import type { ClassicContent } from './customLibrary.ts';
 import { generateBoard } from './boardGenerator.ts';
 import { calculateMovement } from './movement.ts';
 import { createDeck, drawCard } from './deckEngine.ts';
 import { sampleCards } from './sandbox.ts';
-import { applyFestival, getRent, getUpgradeCost, getWinners, resolveRent, resolveDebt } from './economy.ts';
+import {
+  applyFestival,
+  getLevelCost,
+  getNetWorth,
+  getRent,
+  getSpecialVictory,
+  getUpgradeCost,
+  getWinners,
+  resolveDebt,
+  resolveRent,
+} from './economy.ts';
 
 export type Direction = 'forward' | 'backward';
+export type DiceParity = 'odd' | 'even';
+export type CoinSide = 'heads' | 'tails';
+type DieFace = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface Classic extends GameState {
   log: string[];
   afterDebt?: 'tile' | 'end';
+}
+
+export const CHANCE_CARDS: readonly ChanceCard[] = [
+  { id: 'ANGEL_SHIELD', title: 'การ์ดนางฟ้า 👼', description: 'เก็บไว้กดป้องกันค่าเช่าเมื่อตกเมืองคนอื่น 1 ครั้ง', tone: 'good' },
+  { id: 'LOTTERY', title: 'ถูกรางวัลใหญ่ 🎉', description: 'รับเงินรางวัลพิเศษ +฿2,000 ทันที', tone: 'good' },
+  { id: 'DIVIDEND', title: 'ปันผลรอบวง 💰', description: 'เก็บเงินจากผู้เล่นทุกคนที่ยังอยู่ คนละ ฿500', tone: 'good' },
+  { id: 'GO_START', title: 'ตั๋วด่วนไป START ✈️', description: 'วาร์ปไปช่อง START รับ +฿2,000 และสิทธิ์อัปเกรดเมือง', tone: 'good' },
+  { id: 'FREE_WARP', title: 'ประตูมิติพิเศษ 🌀', description: 'เลือกวาร์ปไปยังช่องใดก็ได้บนกระดานทันที', tone: 'good' },
+  { id: 'FREE_FESTIVAL', title: 'เจ้าภาพงานเทศกาล 🎊', description: 'เลือกเมืองตัวเองจัดเทศกาลคูณค่าเช่า (หรือรับ ฿1,000)', tone: 'good' },
+  { id: 'PROPERTY_TAX', title: 'สรรพากรตรวจทรัพย์ 🏛️', description: 'จ่ายภาษีทรัพย์สิน 10% ของมูลค่าที่ดินรวม (ขั้นต่ำ ฿400)', tone: 'bad' },
+  { id: 'REPAIR_TAX', title: 'พายุเข้าซ่อมบำรุง ⛈️', description: 'จ่ายค่าซ่อมตามจำนวนที่ดินและระดับอาคาร (ขั้นต่ำ ฿300)', tone: 'bad' },
+  { id: 'SHIPWRECK', title: 'เรืออับปาง! 🏝️', description: 'ถูกพัดไปติดเกาะร้าง 3 เทิร์นทันที', tone: 'bad' },
+  { id: 'CHARITY', title: 'บริจาคช่วยเพื่อน 🤝', description: 'มอบเงินช่วยเหลือ ฿600 ให้ผู้เล่นที่มีทรัพย์สินน้อยที่สุด', tone: 'bad' },
+];
+
+const ODD_DICE: readonly [DieFace, DieFace][] = [];
+const EVEN_DICE: readonly [DieFace, DieFace][] = [];
+for (let a = 1 as DieFace; a <= 6; a = (a + 1) as DieFace) {
+  for (let b = 1 as DieFace; b <= 6; b = (b + 1) as DieFace) {
+    ((a + b) % 2 ? (ODD_DICE as [DieFace, DieFace][]) : (EVEN_DICE as [DieFace, DieFace][])).push([a, b]);
+  }
+}
+
+export function rollDicePair(parity?: DiceParity, fixed?: readonly [DieFace, DieFace]): DiceRoll {
+  let d1: DieFace;
+  let d2: DieFace;
+  if (fixed) {
+    [d1, d2] = fixed;
+  } else if (parity) {
+    const pool = parity === 'odd' ? ODD_DICE : EVEN_DICE;
+    [d1, d2] = pool[Math.floor(Math.random() * pool.length)]!;
+  } else {
+    d1 = (1 + Math.floor(Math.random() * 6)) as DieFace;
+    d2 = (1 + Math.floor(Math.random() * 6)) as DieFace;
+  }
+  return { d1, d2, isDouble: d1 === d2 };
 }
 
 const roster = [
@@ -32,6 +94,8 @@ export function createClassic(count: number, roundLimit: RoundLimit, custom: Cla
       position: 0,
       cash: 10000,
       skipTurns: 0,
+      shields: 0,
+      doublesCount: 0,
       helperUsesLeft: 3,
       status: 'ACTIVE',
     };
@@ -75,7 +139,7 @@ function update(game: Classic, player: Player, turn: TurnState, message: string)
     ...game,
     turn,
     players: game.players.map((p) => (p.id === player.id ? player : p)),
-    log: [player.displayName + ' ' + message, ...game.log].slice(0, 40),
+    log: [player.displayName + ' ' + message, ...game.log].slice(0, 50),
   };
 }
 
@@ -93,9 +157,8 @@ export function canChoose(
 export function drawClassic(game: Classic, direction?: Direction): Classic {
   if (game.turn.phase !== 'WAITING_DRAW' || (direction && !canChoose(game, direction))) return game;
   let deck = game.deck;
-  const player = { ...current(game) };
+  const player = { ...current(game), doublesCount: 0 };
   if (direction) {
-    // เลือกจากไพ่ที่เหลือเท่านั้น เมื่อหมดจึงสับกองทิ้ง
     if (!deck.drawPile.length) deck = createDeck(deck.discardPile);
     const pile = [...deck.drawPile];
     const index = pile.findIndex((card) => card.steps > 0 === (direction === 'forward'));
@@ -113,25 +176,113 @@ export function drawClassic(game: Classic, direction?: Direction): Classic {
   );
 }
 
-function end(game: Classic): Classic {
-  let i = game.players.findIndex((p) => p.id === game.currentPlayerId);
-  let round = game.round;
-  for (let n = 0; n < game.players.length; n++) {
-    i = (i + 1) % game.players.length;
-    if (i === 0) round++;
-    const next = game.players[i]!;
-    if (next.status === 'BANKRUPT') continue;
-    const winnerIds = getWinners(game.players, game.board, round - 1, game.roundLimit);
-    if (winnerIds.length) return { ...game, turn: { phase: 'GAME_OVER', winnerIds } };
+export function rollClassic(
+  game: Classic,
+  parity?: DiceParity,
+  fixed?: readonly [DieFace, DieFace],
+): Classic {
+  const p = current(game);
+  if (game.turn.phase === 'CHOOSING_ISLAND_RELEASE') {
+    const dice = rollDicePair(undefined, fixed);
+    const sum = (dice.d1 + dice.d2) as CardSteps;
+    if (dice.isDouble) {
+      const movement = calculateMovement(p.position, sum);
+      const card: EventCard = {
+        id: 'dice-escape',
+        steps: sum,
+        title: `🎲 เบิ้ล ${dice.d1}+${dice.d2} หลุดเกาะ!`,
+        description: `ทอยเบิ้ลหนีเกาะฟรี เดินต่อ ${sum} ก้าว`,
+      };
+      return update(
+        game,
+        { ...p, skipTurns: 0, doublesCount: 0 },
+        { phase: 'MOVING', card, movement, dice },
+        `🎲 ทอยเบิ้ล ${dice.d1}+${dice.d2} หลุดจากเกาะร้างฟรี!`,
+      );
+    }
+    const left = Math.max(0, p.skipTurns - 1);
+    return end(
+      update(
+        game,
+        { ...p, skipTurns: left, doublesCount: 0 },
+        game.turn,
+        `🎲 ทอย ${dice.d1}+${dice.d2} ไม่เบิ้ล • ${left ? `ติดเกาะเหลือ ${left} เทิร์น` : 'พ้นโทษเกาะร้างรอบหน้า'}`,
+      ),
+      true,
+    );
+  }
+  if (game.turn.phase !== 'WAITING_DRAW' || (parity && p.helperUsesLeft <= 0)) return game;
+  const dice = rollDicePair(parity, fixed);
+  const sum = (dice.d1 + dice.d2) as CardSteps;
+  const helperUsesLeft = parity ? ([0, 0, 1, 2] as const)[p.helperUsesLeft] : p.helperUsesLeft;
+  const doubles = dice.isDouble ? (p.doublesCount ?? 0) + 1 : 0;
+  if (doubles >= 3) {
+    return end(
+      update(
+        game,
+        { ...p, position: 8, skipTurns: 3, doublesCount: 0, helperUsesLeft },
+        game.turn,
+        `🎲 ทอยเบิ้ล ${dice.d1}+${dice.d2} ครบ 3 ครั้งติด! บินเข้าเกาะร้างทันที`,
+      ),
+      true,
+    );
+  }
+  const movement = calculateMovement(p.position, sum);
+  const card: EventCard = {
+    id: 'dice',
+    steps: sum,
+    title: dice.isDouble ? `🎲 เบิ้ล ${dice.d1}+${dice.d2}!` : `🎲 ลูกเต๋า ${dice.d1}+${dice.d2}`,
+    description: dice.isDouble ? `เดิน ${sum} ก้าว • จบตานี้ได้ทอยต่อ!` : `เดินหน้า ${sum} ก้าว`,
+  };
+  return update(
+    game,
+    { ...p, doublesCount: doubles, helperUsesLeft },
+    { phase: 'MOVING', card, movement, dice },
+    `🎲 ทอยเต๋า ${dice.d1}+${dice.d2} = ${sum} ก้าว${dice.isDouble ? ` (เบิ้ลครั้งที่ ${doubles}!)` : ''}`,
+  );
+}
+
+function end(game: Classic, forceNext = false): Classic {
+  const special = getSpecialVictory(game.players, game.board);
+  if (special) return { ...game, turn: { phase: 'GAME_OVER', winnerIds: special.winnerIds, reason: special.reason } };
+  const active = game.players.filter((p) => p.status === 'ACTIVE');
+  if (active.length <= 1)
+    return { ...game, turn: { phase: 'GAME_OVER', winnerIds: active.map((p) => p.id), reason: 'BANKRUPT' } };
+
+  const curr = current(game);
+  if (!forceNext && curr.status === 'ACTIVE' && !curr.skipTurns && (curr.doublesCount ?? 0) > 0) {
     return {
       ...game,
+      turnNumber: game.turnNumber + 1,
+      turn: { phase: 'WAITING_DRAW', deadlineAt: 0 },
+      log: [curr.displayName + ' 🎲 ได้ทอยต่อจากแต้มเบิ้ล!', ...game.log].slice(0, 50),
+    };
+  }
+
+  const cleanPlayers =
+    (curr.doublesCount ?? 0) > 0
+      ? game.players.map((p) => (p.id === curr.id ? { ...p, doublesCount: 0 } : p))
+      : game.players;
+  const base = cleanPlayers === game.players ? game : { ...game, players: cleanPlayers };
+
+  let i = base.players.findIndex((p) => p.id === base.currentPlayerId);
+  let round = base.round;
+  for (let n = 0; n < base.players.length; n++) {
+    i = (i + 1) % base.players.length;
+    if (i === 0) round++;
+    const next = base.players[i]!;
+    if (next.status === 'BANKRUPT') continue;
+    const winnerIds = getWinners(base.players, base.board, round - 1, base.roundLimit);
+    if (winnerIds.length) return { ...base, turn: { phase: 'GAME_OVER', winnerIds, reason: 'ROUNDS' } };
+    return {
+      ...base,
       currentPlayerId: next.id,
       round,
-      turnNumber: game.turnNumber + 1,
+      turnNumber: base.turnNumber + 1,
       turn: next.skipTurns ? { phase: 'CHOOSING_ISLAND_RELEASE' } : { phase: 'WAITING_DRAW', deadlineAt: 0 },
     };
   }
-  return game;
+  return base;
 }
 
 function credit(game: Classic, id: string | null, amount: number): Classic {
@@ -151,45 +302,152 @@ function settle(
   const player = { ...p, cash: result.cash };
   const next = credit({ ...game, board: result.board, afterDebt }, creditorId, result.payment);
   if (result.status === 'RESOLVING_DEBT')
-    return update(next, player, { phase: 'RESOLVING_DEBT', debt }, 'ต้องจ่าย ฿' + amount);
+    return update(next, player, { phase: 'RESOLVING_DEBT', debt }, 'ต้องจ่าย ฿' + amount.toLocaleString('en-US'));
   if (result.status === 'BANKRUPT')
-    return end(update(next, { ...player, status: 'BANKRUPT' }, { phase: 'TURN_END' }, 'ล้มละลาย'));
+    return end(
+      update(next, { ...player, status: 'BANKRUPT', doublesCount: 0 }, { phase: 'TURN_END' }, '💸 ล้มละลาย!'),
+      true,
+    );
+  const ownerName = creditorId ? game.players.find((x) => x.id === creditorId)?.displayName : null;
   const paid = update(
     next,
     player,
     { phase: 'RESOLVING_TILE' },
-    (creditorId ? 'จ่ายค่าเช่า ' : 'จ่ายเงิน ') + '฿' + amount,
+    (ownerName ? `💸 จ่ายค่าเช่าให้ ${ownerName} ` : '💸 จ่ายเงิน ') + '฿' + amount.toLocaleString('en-US'),
   );
   return afterDebt === 'tile' ? land(paid) : end(paid);
 }
 
-function land(game: Classic): Classic {
+function payPropertyRent(game: Classic): Classic {
+  const p = current(game);
+  const tile = game.board[p.position]!;
+  if (tile.kind !== 'PROPERTY' || !tile.ownerId || tile.ownerId === p.id) return end(game);
+  const rent = resolveRent(p, game.board);
+  if (rent.status !== 'PAID') return settle(game, getRent(tile, p.id, false, game.board), tile.ownerId, 'end');
+  const ownerName = game.players.find((x) => x.id === tile.ownerId)?.displayName ?? 'เจ้าของที่ดิน';
+  const paid = update(
+    credit(game, tile.ownerId, rent.payment),
+    { ...p, cash: rent.cash, hasFreeRent: false },
+    game.turn,
+    p.hasFreeRent
+      ? `🛡️ ใช้สิทธิ์ฟรีค่าเช่าที่ ${tile.name}`
+      : `💸 จ่ายค่าเช่า ${tile.name} ให้ ${ownerName} ฿${rent.payment.toLocaleString('en-US')}`,
+  );
+  return rent.takeoverPrice === null
+    ? end(paid)
+    : { ...paid, turn: { phase: 'OFFER', offer: 'takeover', cost: rent.takeoverPrice } };
+}
+
+function upgradableOnStart(game: Classic, p: Player) {
+  return game.board.filter(
+    (t) => t.kind === 'PROPERTY' && t.ownerId === p.id && t.level < 3 && (getUpgradeCost(t) ?? Infinity) <= p.cash,
+  );
+}
+
+function applyChance(game: Classic, card: ChanceCard): Classic {
+  const p = current(game);
+  switch (card.id) {
+    case 'ANGEL_SHIELD':
+      return end(
+        update(game, { ...p, shields: (p.shields ?? 0) + 1 }, game.turn, '👼 ได้รับการ์ดนางฟ้าเก็บติดตัว 1 ใบ'),
+      );
+    case 'LOTTERY':
+      return end(update(game, { ...p, cash: p.cash + 2000 }, game.turn, '🎉 ถูกรางวัลใหญ่ +฿2,000'));
+    case 'DIVIDEND': {
+      let collected = 0;
+      const players = game.players.map((other) => {
+        if (other.id === p.id || other.status !== 'ACTIVE') return other;
+        const pay = Math.min(500, other.cash);
+        collected += pay;
+        return { ...other, cash: other.cash - pay };
+      });
+      const updated = players.map((x) => (x.id === p.id ? { ...x, cash: x.cash + collected } : x));
+      return end(
+        update(
+          { ...game, players: updated },
+          updated.find((x) => x.id === p.id)!,
+          game.turn,
+          `💰 เก็บปันผลรอบวง +฿${collected.toLocaleString('en-US')}`,
+        ),
+      );
+    }
+    case 'GO_START': {
+      const moved = update(
+        game,
+        { ...p, position: 0, cash: p.cash + 2000 },
+        { phase: 'RESOLVING_TILE' },
+        '✈️ บินด่วนไปช่อง START +฿2,000',
+      );
+      return land(moved);
+    }
+    case 'FREE_WARP':
+      return { ...game, turn: { phase: 'CHOOSING_WARP' } };
+    case 'FREE_FESTIVAL':
+      return game.board.some((t) => t.kind === 'PROPERTY' && t.ownerId === p.id)
+        ? { ...game, turn: { phase: 'CHOOSING_FESTIVAL' } }
+        : end(update(game, { ...p, cash: p.cash + 1000 }, game.turn, '🎊 ยังไม่มีเมือง รับโบนัสเทศกาล +฿1,000'));
+    case 'PROPERTY_TAX': {
+      const assetVal = getNetWorth(p, game.board) - p.cash;
+      const tax = Math.max(400, Math.ceil(assetVal * 0.1));
+      return settle(game, tax, null, 'end');
+    }
+    case 'REPAIR_TAX': {
+      const units = game.board.reduce(
+        (sum, t) => (t.kind === 'PROPERTY' && t.ownerId === p.id ? sum + t.level + 1 : sum),
+        0,
+      );
+      return settle(game, Math.max(300, units * 250), null, 'end');
+    }
+    case 'SHIPWRECK':
+      return end(
+        update(game, { ...p, position: 8, skipTurns: 3, doublesCount: 0 }, game.turn, '🏝️ เรืออับปาง! ติดเกาะร้าง 3 เทิร์น'),
+        true,
+      );
+    case 'CHARITY': {
+      const others = game.players.filter((x) => x.id !== p.id && x.status === 'ACTIVE');
+      if (!others.length) return end(game);
+      const poorest = others.reduce((a, b) => (getNetWorth(a, game.board) <= getNetWorth(b, game.board) ? a : b));
+      return settle(game, 600, poorest.id, 'end');
+    }
+  }
+}
+
+function land(game: Classic, chanceId?: ChanceEffect): Classic {
   const p = current(game);
   const tile = game.board[p.position]!;
   switch (tile.kind) {
+    case 'START':
+      return upgradableOnStart(game, p).length
+        ? { ...game, turn: { phase: 'CHOOSING_START_BUILD' } }
+        : end(game);
     case 'EVENT':
-      return end(update(game, { ...p, hasFreeRent: true }, game.turn, 'ได้ Free Rent 1 ครั้ง'));
+      return end(update(game, { ...p, hasFreeRent: true }, game.turn, '🛡️ ได้สิทธิ์ Free Rent 1 ครั้ง'));
     case 'ISLAND':
-      return end(update(game, { ...p, skipTurns: 1 }, game.turn, 'ติดเกาะ 1 เทิร์น'));
+      return end(
+        update(game, { ...p, skipTurns: 3, doublesCount: 0 }, game.turn, '🏝️ ติดเกาะร้าง 3 เทิร์น'),
+        true,
+      );
     case 'WARP':
       return { ...game, turn: { phase: 'CHOOSING_WARP' } };
     case 'FESTIVAL':
       return game.board.some((t) => t.kind === 'PROPERTY' && t.ownerId === p.id)
         ? { ...game, turn: { phase: 'CHOOSING_FESTIVAL' } }
         : end(game);
+    case 'CHANCE': {
+      const card =
+        (chanceId && CHANCE_CARDS.find((c) => c.id === chanceId)) ||
+        CHANCE_CARDS[Math.floor(Math.random() * CHANCE_CARDS.length)]!;
+      return update(game, p, { phase: 'CHANCE', card }, '❓ เปิดการ์ดดวง: ' + card.title);
+    }
+    case 'MINIGAME':
+      return update(game, p, { phase: 'MINIGAME', round: 1, pot: 0 }, '🎮 เข้าสู่มินิเกมทายเหรียญ!');
     case 'PROPERTY': {
       if (tile.ownerId && tile.ownerId !== p.id) {
-        const rent = resolveRent(p, game.board);
-        if (rent.status !== 'PAID') return settle(game, getRent(tile, p.id), tile.ownerId, 'end');
-        const paid = update(
-          credit(game, tile.ownerId, rent.payment),
-          { ...p, cash: rent.cash, hasFreeRent: false },
-          game.turn,
-          p.hasFreeRent ? 'ใช้สิทธิ์ฟรีค่าเช่า' : 'จ่ายค่าเช่า ฿' + rent.payment,
-        );
-        return rent.takeoverPrice === null
-          ? end(paid)
-          : { ...paid, turn: { phase: 'OFFER', offer: 'takeover', cost: rent.takeoverPrice } };
+        const rentAmt = getRent(tile, p.id, p.hasFreeRent, game.board);
+        if (rentAmt > 0 && (p.shields ?? 0) > 0) {
+          return { ...game, turn: { phase: 'CHOOSING_SHIELD', rent: rentAmt, ownerId: tile.ownerId } };
+        }
+        return payPropertyRent(game);
       }
       const cost = tile.ownerId ? getUpgradeCost(tile) : tile.price;
       return cost === null || cost > p.cash
@@ -203,7 +461,11 @@ function land(game: Classic): Classic {
 
 export type Action =
   | { type: 'draw'; direction?: Direction }
-  | { type: 'finish' | 'pass' | 'accept' | 'bankrupt' }
+  | { type: 'roll'; parity?: DiceParity; dice?: readonly [DieFace, DieFace] }
+  | { type: 'finish'; chanceId?: ChanceEffect }
+  | { type: 'pass' | 'bankrupt' }
+  | { type: 'accept'; level?: BuildingLevel }
+  | { type: 'guess'; pick: CoinSide; result?: CoinSide }
   | { type: 'choose'; index: number }
   | { type: 'sell'; index: number; kind: 'PROPERTY' | 'BUILDING' };
 
@@ -211,6 +473,7 @@ export function play(game: Classic, action: Action): Classic {
   const p = current(game);
   const turn = game.turn;
   if (action.type === 'draw') return drawClassic(game, action.direction);
+  if (action.type === 'roll') return rollClassic(game, action.parity, action.dice);
   if (turn.phase === 'MOVING' && action.type === 'finish') {
     const { movement, card } = turn;
     const delta = card.moneyDelta ?? 0;
@@ -230,7 +493,79 @@ export function play(game: Classic, action: Action): Classic {
         (movement.startBonus ? ' • ผ่าน START +฿2,000' : ' • โบนัส START ฿0') +
         (delta ? ' • การ์ด ฿' + delta : ''),
     );
-    return delta < 0 ? settle(next, -delta, null, 'tile') : land(next);
+    return delta < 0 ? settle(next, -delta, null, 'tile') : land(next, action.chanceId);
+  }
+  if (turn.phase === 'CHANCE' && (action.type === 'accept' || action.type === 'pass')) {
+    return applyChance(game, turn.card);
+  }
+  if (turn.phase === 'MINIGAME') {
+    if (action.type === 'accept' || action.type === 'pass') {
+      return end(
+        turn.pot > 0
+          ? update(game, { ...p, cash: p.cash + turn.pot }, turn, `💰 รับรางวัลมินิเกม +฿${turn.pot.toLocaleString('en-US')}`)
+          : game,
+      );
+    }
+    if (action.type === 'guess') {
+      const flip: CoinSide = action.result ?? (Math.random() < 0.5 ? 'heads' : 'tails');
+      const label = flip === 'heads' ? 'หัว' : 'ก้อย';
+      if (flip !== action.pick) {
+        return end(update(game, p, turn, `🪙 เหรียญออก${label} • ทายผิด อดเงินรางวัล`));
+      }
+      const nextPot = ([800, 1600, 3200] as const)[turn.round - 1]!;
+      if (turn.round === 3) {
+        return end(
+          update(
+            game,
+            { ...p, cash: p.cash + nextPot },
+            turn,
+            `🪙 เหรียญออก${label} • แจ็กพอตแตก 3 รอบติด! +฿${nextPot.toLocaleString('en-US')}`,
+          ),
+        );
+      }
+      return update(
+        game,
+        p,
+        { phase: 'MINIGAME', round: (turn.round + 1) as 2 | 3, pot: nextPot, lastFlip: flip, won: true },
+        `🪙 เหรียญออก${label} ถูกต้อง! สะสม ฿${nextPot.toLocaleString('en-US')}`,
+      );
+    }
+  }
+  if (turn.phase === 'CHOOSING_SHIELD') {
+    if (action.type === 'accept' && (p.shields ?? 0) > 0) {
+      const tile = game.board[p.position]!;
+      const shielded = update(
+        game,
+        { ...p, shields: (p.shields ?? 1) - 1 },
+        turn,
+        `👼 ใช้การ์ดนางฟ้าป้องกันค่าเช่า ฿${turn.rent.toLocaleString('en-US')} ที่ ${tile.name}!`,
+      );
+      const takeover = resolveRent({ ...p, hasFreeRent: true }, game.board).takeoverPrice;
+      return takeover === null
+        ? end(shielded)
+        : { ...shielded, turn: { phase: 'OFFER', offer: 'takeover', cost: takeover } };
+    }
+    if (action.type === 'pass') return payPropertyRent(game);
+  }
+  if (turn.phase === 'CHOOSING_START_BUILD') {
+    if (action.type === 'pass') return end(game);
+    if (action.type === 'choose') {
+      const tile = game.board[action.index];
+      const cost = tile?.kind === 'PROPERTY' && tile.ownerId === p.id ? getUpgradeCost(tile) : null;
+      if (tile?.kind === 'PROPERTY' && cost !== null && cost <= p.cash) {
+        const nextLevel = ([1, 2, 3, 3] as const)[tile.level];
+        const board = [...game.board];
+        board[tile.index] = { ...tile, level: nextLevel };
+        return end(
+          update(
+            { ...game, board },
+            { ...p, cash: p.cash - cost },
+            turn,
+            `🌟 โบนัสช่อง START อัปเกรด ${tile.name} เป็น Lv.${nextLevel} (฿${cost.toLocaleString('en-US')})`,
+          ),
+        );
+      }
+    }
   }
   if (turn.phase === 'RESOLVING_DEBT' && action.type === 'bankrupt') {
     const board = game.board.map(
@@ -248,13 +583,24 @@ export function play(game: Classic, action: Action): Classic {
       kind: action.kind,
     });
   if (turn.phase === 'CHOOSING_ISLAND_RELEASE') {
-    if (action.type === 'pass') return end(update(game, { ...p, skipTurns: 0 }, turn, 'พัก 1 เทิร์น'));
+    if (action.type === 'pass') {
+      const left = Math.max(0, p.skipTurns - 1);
+      return end(
+        update(
+          game,
+          { ...p, skipTurns: left, doublesCount: 0 },
+          turn,
+          left ? `🏝️ พักบนเกาะ • เหลือ ${left} เทิร์น` : '🏝️ ครบกำหนดพักบนเกาะ',
+        ),
+        true,
+      );
+    }
     if (action.type === 'accept' && p.cash >= 500)
       return update(
         game,
         { ...p, skipTurns: 0, cash: p.cash - 500 },
         { phase: 'WAITING_DRAW', deadlineAt: 0 },
-        'ออกจากเกาะ ฿500',
+        '🚤 จ่าย ฿500 ออกจากเกาะร้าง',
       );
   }
   if (action.type === 'choose' && game.board[action.index]) {
@@ -263,38 +609,62 @@ export function play(game: Classic, action: Action): Classic {
         game,
         { ...p, position: action.index },
         turn,
-        'วาร์ปไป ' + game.board[action.index]!.name,
+        '🌀 วาร์ปไป ' + game.board[action.index]!.name,
       );
       return action.index === p.position ? end(moved) : land(moved);
     }
-    if (turn.phase === 'CHOOSING_FESTIVAL')
+    if (turn.phase === 'CHOOSING_FESTIVAL') {
+      const nextBoard = applyFestival(game.board, p.id, action.index);
+      const target = nextBoard[action.index]!;
+      const mult = target.kind === 'PROPERTY' ? target.rentMultiplier : 2;
       return end(
         update(
-          { ...game, board: applyFestival(game.board, p.id, action.index) },
+          { ...game, board: nextBoard },
           p,
           turn,
-          'จัดเทศกาล X2 ที่ ' + game.board[action.index]!.name,
+          `🎊 จัดเทศกาล X${mult} ที่ ${target.name}`,
         ),
       );
+    }
   }
   if (turn.phase === 'OFFER') {
     if (action.type === 'pass') return end(game);
     const tile = game.board[p.position]!;
-    if (action.type === 'accept' && tile.kind === 'PROPERTY' && p.cash >= turn.cost) {
+    if (action.type === 'accept' && tile.kind === 'PROPERTY') {
+      const defaultLevel: BuildingLevel =
+        turn.offer === 'upgrade' ? ([1, 2, 3, 3] as const)[tile.level] : tile.level;
+      let targetLevel = action.level ?? defaultLevel;
+      let totalCost = turn.cost;
+      if (action.level !== undefined) {
+        if (turn.offer === 'buy' && action.level <= 2) {
+          targetLevel = action.level;
+          totalCost = getLevelCost(tile, targetLevel);
+        } else if (turn.offer === 'upgrade' && action.level > tile.level && action.level <= 3) {
+          targetLevel = action.level;
+          totalCost = getLevelCost(tile, targetLevel);
+        } else if (turn.offer === 'takeover' && action.level === 3 && tile.level < 3) {
+          targetLevel = 3;
+          totalCost = getLevelCost(tile, 3, turn.cost);
+        } else {
+          return game;
+        }
+      }
+      if (p.cash < totalCost) return game;
       const next = turn.offer === 'takeover' ? credit(game, tile.ownerId, turn.cost) : game;
       const board = [...game.board];
       board[p.position] = {
         ...tile,
         ownerId: p.id,
         rentMultiplier: turn.offer === 'upgrade' ? (tile.rentMultiplier ?? 1) : 1,
-        level: turn.offer === 'upgrade' ? ([1, 2, 3, 3] as const)[tile.level] : tile.level,
+        level: targetLevel,
       };
+      const levelNote = targetLevel === 3 ? ' (แลนด์มาร์ก!)' : targetLevel > 0 ? ` (Lv.${targetLevel})` : '';
       return end(
         update(
           { ...next, board },
-          { ...p, cash: p.cash - turn.cost },
+          { ...p, cash: p.cash - totalCost },
           turn,
-          offerLabels[turn.offer] + ' ' + tile.name + ' ฿' + turn.cost,
+          `${offerLabels[turn.offer]} ${tile.name}${levelNote} ฿${totalCost.toLocaleString('en-US')}`,
         ),
       );
     }

@@ -1,23 +1,103 @@
-import type { BuildingLevel, Debt, Player, PlayerId, PropertyTile, RoundLimit, TileData } from '../types/game.ts';
+import type {
+  BuildingLevel,
+  Debt,
+  Player,
+  PlayerId,
+  PropertyTile,
+  PropertyZone,
+  RoundLimit,
+  TileData,
+  VictoryReason,
+} from '../types/game.ts';
 
 // ค่าเริ่มต้นสำหรับปรับสมดุลเกม ไล่ตั้งแต่ Lv.0 ถึง Lv.3
 const RENT_RATES = [10, 20, 40, 80] as const;
 const BANK_SALE_RATE = 60;
 const LOWER_LEVEL = [0, 0, 1, 2] as const satisfies readonly BuildingLevel[];
+const ALL_ZONES: readonly PropertyZone[] = ['green', 'teal', 'blue', 'purple', 'pink', 'yellow', 'orange', 'red'];
 
 export function getUpgradeCost(tile: PropertyTile): number | null {
   return tile.level === 3 ? null : buildingCost(tile);
 }
 
-export function getRent(tile: TileData, visitorId?: PlayerId, hasFreeRent = false): number {
+export function getLevelCost(tile: PropertyTile, targetLevel: BuildingLevel, takeoverCost?: number): number {
+  if (takeoverCost !== undefined) return takeoverCost + Math.max(0, targetLevel - tile.level) * buildingCost(tile);
+  if (tile.ownerId === null) return tile.price + targetLevel * buildingCost(tile);
+  return Math.max(0, targetLevel - tile.level) * buildingCost(tile);
+}
+
+export function hasColorMonopoly(board: readonly TileData[], ownerId: PlayerId | null, zone: PropertyZone): boolean {
+  if (!ownerId) return false;
+  let count = 0;
+  for (const tile of board) {
+    if (tile.kind === 'PROPERTY' && tile.zone === zone) {
+      if (tile.ownerId !== ownerId) return false;
+      count++;
+    }
+  }
+  return count > 0;
+}
+
+export function countOwnedZones(board: readonly TileData[], ownerId: PlayerId): number {
+  return ALL_ZONES.filter((zone) => hasColorMonopoly(board, ownerId, zone)).length;
+}
+
+export function hasLineMonopoly(board: readonly TileData[], ownerId: PlayerId): boolean {
+  for (let side = 0; side < 4; side++) {
+    const plots = board.filter((t) => t.kind === 'PROPERTY' && Math.floor(t.index / 8) === side);
+    if (plots.length > 0 && plots.every((t) => t.kind === 'PROPERTY' && t.ownerId === ownerId)) return true;
+  }
+  return false;
+}
+
+export function getSpecialVictory(
+  players: readonly Pick<Player, 'id' | 'status'>[],
+  board: readonly TileData[],
+): { winnerIds: PlayerId[]; reason: VictoryReason } | null {
+  for (const p of players) {
+    if (p.status !== 'ACTIVE') continue;
+    if (hasLineMonopoly(board, p.id)) return { winnerIds: [p.id], reason: 'LINE_MONOPOLY' };
+    if (countOwnedZones(board, p.id) >= 3) return { winnerIds: [p.id], reason: 'TRIPLE_COLOR' };
+  }
+  return null;
+}
+
+export function getVictoryWarnings(
+  players: readonly Pick<Player, 'id' | 'displayName' | 'status'>[],
+  board: readonly TileData[],
+): string[] {
+  const warnings: string[] = [];
+  for (const p of players) {
+    if (p.status !== 'ACTIVE') continue;
+    const zones = countOwnedZones(board, p.id);
+    if (zones === 2) warnings.push(`⚠️ ${p.displayName} ครบ 2 สีแล้ว! (อีก 1 สีชนะทันที)`);
+    for (let side = 0; side < 4; side++) {
+      const plots = board.filter((t) => t.kind === 'PROPERTY' && Math.floor(t.index / 8) === side);
+      const owned = plots.filter((t) => t.kind === 'PROPERTY' && t.ownerId === p.id).length;
+      if (plots.length >= 4 && owned === plots.length - 1) {
+        warnings.push(`⚠️ ${p.displayName} ขาดอีก 1 แปลงจะชนะยกแถวด้านที่ ${side + 1}!`);
+        break;
+      }
+    }
+  }
+  return warnings;
+}
+
+export function getRent(
+  tile: TileData,
+  visitorId?: PlayerId,
+  hasFreeRent = false,
+  board?: readonly TileData[],
+): number {
   if (tile.kind !== 'PROPERTY' || tile.ownerId === null || tile.ownerId === visitorId || hasFreeRent) return 0;
   const rent = tile.rent === undefined
     ? Math.ceil((tile.price * RENT_RATES[tile.level]) / 100)
     : tile.rent * 2 ** tile.level;
-  return rent * (tile.rentMultiplier ?? 1);
+  const colorBonus = board && hasColorMonopoly(board, tile.ownerId, tile.zone) ? 2 : 1;
+  return rent * (tile.rentMultiplier ?? 1) * colorBonus;
 }
 
-// เลือกได้คนละหนึ่งแปลง ย้ายบัฟได้แต่ไม่คูณซ้อน
+// เลือกได้คนละหนึ่งแปลง จัดซ้ำแปลงเดิมสะสมเป็น X4 ย้ายแปลงรีเซ็ตแปลงเก่า
 export function applyFestival(board: readonly TileData[], ownerId: PlayerId, tileIndex: number): TileData[] {
   const selected = board.find(tile => tile.index === tileIndex);
   if (selected?.kind !== 'PROPERTY' || selected.ownerId !== ownerId) {
@@ -25,7 +105,8 @@ export function applyFestival(board: readonly TileData[], ownerId: PlayerId, til
   }
   return board.map((tile): TileData => {
     if (tile.kind !== 'PROPERTY' || tile.ownerId !== ownerId) return tile;
-    return { ...tile, rentMultiplier: tile.index === tileIndex ? 2 : 1 };
+    const nextMult = tile.index === tileIndex ? (tile.rentMultiplier === 2 || tile.rentMultiplier === 4 ? 4 : 2) : 1;
+    return { ...tile, rentMultiplier: nextMult };
   });
 }
 
@@ -107,7 +188,7 @@ export function resolveRent(
   const debt: Debt = {
     debtorId: visitor.id,
     creditorId: tile.ownerId,
-    amount: getRent(tile, visitor.id, visitor.hasFreeRent),
+    amount: getRent(tile, visitor.id, visitor.hasFreeRent, board),
   };
   const result:DebtResult = debt.amount === 0
     ? { status:'PAID', payment:0, cash:visitor.cash, board }

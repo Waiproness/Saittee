@@ -21,7 +21,7 @@ export interface PropertyTile extends TileBase {
   rent?: number;
   ownerId: PlayerId | null;
   level: BuildingLevel;
-  rentMultiplier?: 1 | 2; // กระดานเก่าที่ไม่มีค่านี้คิดค่าเช่าปกติ
+  rentMultiplier?: 1 | 2 | 4; // กระดานเก่าที่ไม่มีค่านี้คิดค่าเช่าปกติ
 }
 
 export type SpecialTile = TileBase & (
@@ -71,9 +71,38 @@ export interface Player extends PlayerProfile {
   cash: number;
   skipTurns: number;
   hasFreeRent?: boolean;
+  shields?: number;
+  doublesCount?: number;
   helperUsesLeft: HelperUses;
   status: 'ACTIVE' | 'BANKRUPT';
 }
+
+export interface DiceRoll {
+  d1: 1 | 2 | 3 | 4 | 5 | 6;
+  d2: 1 | 2 | 3 | 4 | 5 | 6;
+  isDouble: boolean;
+}
+
+export type ChanceEffect =
+  | 'ANGEL_SHIELD'
+  | 'LOTTERY'
+  | 'DIVIDEND'
+  | 'GO_START'
+  | 'FREE_WARP'
+  | 'FREE_FESTIVAL'
+  | 'PROPERTY_TAX'
+  | 'REPAIR_TAX'
+  | 'SHIPWRECK'
+  | 'CHARITY';
+
+export interface ChanceCard {
+  id: ChanceEffect;
+  title: string;
+  description: string;
+  tone: 'good' | 'bad';
+}
+
+export type VictoryReason = 'BANKRUPT' | 'ROUNDS' | 'TRIPLE_COLOR' | 'LINE_MONOPOLY';
 
 export interface Debt {
   debtorId: PlayerId;
@@ -91,16 +120,19 @@ export interface MovementResult {
 export type TurnState =
   | { phase: 'LOBBY' }
   | { phase: 'WAITING_DRAW'; deadlineAt: number }
-  | { phase: 'MOVING'; card: EventCard; movement: MovementResult; auto?: boolean }
+  | { phase: 'MOVING'; card: EventCard; movement: MovementResult; dice?: DiceRoll; auto?: boolean }
   | { phase: 'RESOLVING_TILE' }
   | { phase: 'CHOOSING_ISLAND_RELEASE' }
   | { phase: 'CHOOSING_WARP' }
   | { phase: 'CHOOSING_FESTIVAL' }
+  | { phase: 'CHOOSING_START_BUILD' }
+  | { phase: 'CHOOSING_SHIELD'; rent: number; ownerId: PlayerId }
   | { phase: 'OFFER'; offer: 'buy' | 'upgrade' | 'takeover'; cost: number }
-  | { phase: 'CHANCE' | 'MINIGAME' | 'EVENT' }
+  | { phase: 'CHANCE'; card: ChanceCard }
+  | { phase: 'MINIGAME'; round: 1 | 2 | 3; pot: number; lastFlip?: 'heads' | 'tails'; won?: boolean }
   | { phase: 'RESOLVING_DEBT'; debt: Debt }
   | { phase: 'TURN_END' }
-  | { phase: 'GAME_OVER'; winnerIds: readonly PlayerId[] };
+  | { phase: 'GAME_OVER'; winnerIds: readonly PlayerId[]; reason?: VictoryReason };
 
 export type TurnPhase = TurnState['phase'];
 

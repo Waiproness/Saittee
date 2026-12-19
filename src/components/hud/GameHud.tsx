@@ -4,10 +4,13 @@ import { CenterBoardHUD } from './CenterBoardHUD';
 import { PlayerPanel } from './PlayerPanel';
 import { GameLog } from './GameLog';
 import { EmoteBar } from './EmoteBar';
-import { Camera, Settings, Timer, Trophy, X } from 'lucide-react';
+import { CardOverlay } from './CardOverlay';
+import { EventFeed, TurnChoicePanel } from './TurnActions';
+import { Camera, Settings, Timer, Volume2, VolumeX, X } from 'lucide-react';
 import type { RoundLimit } from '../../types/game';
-import { current, offerLabels, type Classic, type Action } from '../../utils/classicSandbox';
-import { getRent, getBankSaleValue } from '../../utils/economy';
+import { current, type Classic, type Action } from '../../utils/classicSandbox';
+import { getRent, getBankSaleValue, hasColorMonopoly } from '../../utils/economy';
+import { isMuted, toggleMute } from '../../utils/sfx';
 import { ImagePreview } from '../editor/EditorControls';
 
 interface Props {
@@ -34,7 +37,7 @@ function Clock({ game, act, settings }: Pick<Props, 'game' | 'act' | 'settings'>
     return () => clearTimeout(timer);
   }, [seconds, waiting, settings]);
   useEffect(() => {
-    if (waiting && seconds === 0 && !settings) act({ type: 'draw' });
+    if (waiting && seconds === 0 && !settings) act({ type: 'roll' });
   }, [act, waiting, seconds, settings]);
   return (
     <span className="classic-time">
@@ -58,6 +61,7 @@ export function GameHud({
   react,
 }: Props) {
   const [panel, setPanel] = useState<'log' | 'emote' | null>(null);
+  const [muted, setMuted] = useState(isMuted);
   const [count, setCount] = useState(game.players.length);
   const [limit, setLimit] = useState(game.roundLimit);
   const [selectedContent, setSelectedContent] = useState(selection);
@@ -66,10 +70,8 @@ export function GameHud({
   const waiting = turn.phase === 'WAITING_DRAW';
   const tile = selected === null ? undefined : game.board[selected];
   const moving = turn.phase === 'MOVING';
-  const choosing = turn.phase === 'CHOOSING_WARP' || turn.phase === 'CHOOSING_FESTIVAL';
-  const choices = game.board.filter(
-    (t) => turn.phase === 'CHOOSING_WARP' || (t.kind === 'PROPERTY' && t.ownerId === player.id),
-  );
+  const ownedPlots = game.board.filter((t) => t.kind === 'PROPERTY' && t.ownerId === player.id);
+
   return (
     <>
       <CenterBoardHUD
@@ -78,7 +80,9 @@ export function GameHud({
         limit={game.roundLimit}
         clock={<Clock key={game.turnNumber} game={game} settings={settings} act={act} />}
         draw={(direction) => act(direction ? { type: 'draw', direction } : { type: 'draw' })}
+        roll={(parity) => act(parity ? { type: 'roll', parity } : { type: 'roll' })}
       />
+      <EventFeed game={game} />
       <PlayerPanel game={game} />
       <GameLog
         entries={game.log}
@@ -95,16 +99,18 @@ export function GameHud({
           <Camera size={18} />
           {follow ? 'Follow' : 'Overview'}
         </button>
+        <button
+          className="panel"
+          aria-label={muted ? 'เปิดเสียง' : 'ปิดเสียง'}
+          onClick={() => setMuted(toggleMute())}
+        >
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
         <button className="panel" disabled={moving} aria-label="ตั้งค่าเกม" onClick={() => setSettings(true)}>
           <Settings size={20} />
         </button>
       </footer>
-      {moving && (
-        <output className="classic-message panel">
-          {player.displayName} • {turn.card.title} {turn.card.steps > 0 ? '+' : ''}
-          {turn.card.steps} ก้าว
-        </output>
-      )}
+      {turn.phase === 'MOVING' && <CardOverlay card={turn.card} dice={turn.dice} />}
       {tile && (
         <aside className="classic-info panel">
           <button className="close" aria-label="ปิดข้อมูล" onClick={close}>
@@ -116,87 +122,63 @@ export function GameHud({
           {tile.kind === 'PROPERTY' && (
             <>
               <p>
-                ราคา {money(tile.price)} • Lv.{tile.level}
+                ราคา {money(tile.price)} • {tile.level === 3 ? '🏰 แลนด์มาร์ก' : 'Lv.' + tile.level}
               </p>
               <p>
-                ค่าเช่า {money(getRent({ ...tile, ownerId: tile.ownerId ?? 'preview' }))}{' '}
-                {tile.rentMultiplier === 2 && 'X2'}
+                ค่าเช่า {money(getRent({ ...tile, ownerId: tile.ownerId ?? 'preview' }, undefined, false, game.board))}{' '}
+                {(tile.rentMultiplier ?? 1) > 1 && `• เทศกาล X${tile.rentMultiplier} `}
+                {tile.ownerId && hasColorMonopoly(game.board, tile.ownerId, tile.zone) && '• 🎨ครบสี X2'}
               </p>
               <p>{game.players.find((p) => p.id === tile.ownerId)?.displayName ?? 'ที่ดินว่าง'}</p>
             </>
           )}
-          {tile.kind === 'START' && <p>เดินหน้าผ่านหรือถึง รับ ฿2,000</p>}
-          {tile.kind === 'ISLAND' && <p>พักหนึ่งเทิร์นหรือจ่าย ฿500</p>}
+          {tile.kind === 'START' && <p>ผ่านรับ ฿2,000 • ตกพอดีเลือกอัปเกรดเมืองได้ทันที</p>}
+          {tile.kind === 'ISLAND' && <p>ติดเกาะ 3 เทิร์น • ทอยเบิ้ลออกฟรี หรือจ่าย ฿500</p>}
+          {tile.kind === 'CHANCE' && <p>สุ่มการ์ดดวง 10 แบบ (โบนัส, การ์ดนางฟ้า, ภาษี, วาร์ป ฯลฯ)</p>}
+          {tile.kind === 'MINIGAME' && <p>ทายเหรียญหัว/ก้อยสูงสุด 3 รอบ ชิงแจ็กพอต ฿3,200</p>}
           <ImagePreview url={tile.imageUrl} alt={tile.name} />
         </aside>
       )}
-      {!waiting && !moving && (
+      {turn.phase === 'RESOLVING_DEBT' && (
         <section className="classic-choice panel">
-          {turn.phase === 'OFFER' && (
-            <>
-              <b>{game.board[player.position]!.name}</b>
-              <button onClick={() => act({ type: 'accept' })}>
-                {offerLabels[turn.offer]} {money(turn.cost)}
-              </button>
-              <button onClick={() => act({ type: 'pass' })}>ผ่าน</button>
-            </>
+          <b>ขาด {money(turn.debt.amount - player.cash)} • ขายคืนธนาคาร 60%</b>
+          {ownedPlots.map(
+            (t) =>
+              t.kind === 'PROPERTY' && (
+                <div key={t.index}>
+                  {t.name}
+                  {t.level > 0 && (
+                    <button onClick={() => act({ type: 'sell', index: t.index, kind: 'BUILDING' })}>
+                      ขายอาคาร {money(getBankSaleValue(t, 'BUILDING'))}
+                    </button>
+                  )}
+                  <button onClick={() => act({ type: 'sell', index: t.index, kind: 'PROPERTY' })}>
+                    ขายแปลง {money(getBankSaleValue(t, 'PROPERTY'))}
+                  </button>
+                </div>
+              ),
           )}
-          {choosing && (
-            <select
-              aria-label="เลือกช่อง"
-              value=""
-              onChange={(e) => act({ type: 'choose', index: Number(e.target.value) })}
-            >
-              <option disabled value="">
-                {turn.phase === 'CHOOSING_WARP' ? 'เลือกช่องวาร์ป' : 'เลือกแปลงจัดเทศกาล X2'}
-              </option>
-              {choices.map((t) => (
-                <option key={t.index} value={t.index}>
-                  {t.index} {t.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {turn.phase === 'CHOOSING_ISLAND_RELEASE' && (
-            <>
-              <button onClick={() => act({ type: 'pass' })}>พัก 1 เทิร์น</button>
-              <button disabled={player.cash < 500} onClick={() => act({ type: 'accept' })}>
-                จ่าย ฿500 ออกจากเกาะ
-              </button>
-            </>
-          )}
-          {turn.phase === 'RESOLVING_DEBT' && (
-            <>
-              <b>ขาด {money(turn.debt.amount - player.cash)} • ขายคืน 60%</b>
-              {choices.map(
-                (t) =>
-                  t.kind === 'PROPERTY' && (
-                    <div key={t.index}>
-                      {t.name}
-                      {t.level > 0 && (
-                        <button onClick={() => act({ type: 'sell', index: t.index, kind: 'BUILDING' })}>
-                          ขายอาคาร {money(getBankSaleValue(t, 'BUILDING'))}
-                        </button>
-                      )}
-                      <button onClick={() => act({ type: 'sell', index: t.index, kind: 'PROPERTY' })}>
-                        ขายแปลง {money(getBankSaleValue(t, 'PROPERTY'))}
-                      </button>
-                    </div>
-                  ),
-              )}
-            </>
-          )}
-          {turn.phase === 'GAME_OVER' && (
-            <>
-              <Trophy /> ผู้ชนะ{' '}
-              {game.players
-                .filter((p) => turn.winnerIds.includes(p.id))
-                .map((p) => p.displayName)
-                .join(', ')}
-              <button onClick={() => setSettings(true)}>เล่นใหม่</button>
-            </>
-          )}
+          <button onClick={() => act({ type: 'bankrupt' })}>ยอมล้มละลาย</button>
         </section>
+      )}
+      {!waiting && !moving && turn.phase !== 'RESOLVING_DEBT' && (
+        <TurnChoicePanel
+          game={game}
+          callbacks={{
+            onOfferAccept: (level) => act(level === undefined ? { type: 'accept' } : { type: 'accept', level }),
+            onPass: () => act({ type: 'pass' }),
+            onChooseTile: (index) => act({ type: 'choose', index }),
+            onIslandRoll: () => act({ type: 'roll' }),
+            onIslandPay: () => act({ type: 'accept' }),
+            onIslandSkip: () => act({ type: 'pass' }),
+            onChanceConfirm: () => act({ type: 'accept' }),
+            onMinigameGuess: (pick) => act({ type: 'guess', pick }),
+            onMinigameCashout: () => act({ type: 'accept' }),
+            onUseShield: () => act({ type: 'accept' }),
+            onEndAction: () => setSettings(true),
+            endLabel: 'เล่นใหม่',
+          }}
+        />
       )}
       {settings && (
         <div className="classic-shade">

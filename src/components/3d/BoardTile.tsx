@@ -87,9 +87,9 @@ export function BoardTile({ tile, position, ownerColor, selected, onClick }: Til
     {ownerColor && <RoundedBox args={[1.97,.16,1.97]} position-y={-.2} radius={.075} smoothness={1}>
       <meshBasicMaterial color={ownerColor} />
     </RoundedBox>}
-    {property && tile.rentMultiplier===2 && <group position={[0,1.05+tile.level*.46,-.48]} rotation-y={Math.PI/4}>
-      <RoundedBox args={[1.05,.58,.14]} radius={.06}><meshBasicMaterial color="#c22c68"/></RoundedBox>
-      <Text font={latin} fontSize={.46} position-z={.08}>X2</Text>
+    {property && (tile.rentMultiplier ?? 1) > 1 && <group position={[0,1.05+tile.level*.46,-.48]} rotation-y={Math.PI/4}>
+      <RoundedBox args={[1.05,.58,.14]} radius={.06}><meshBasicMaterial color={tile.rentMultiplier===4?'#d97706':'#c22c68'}/></RoundedBox>
+      <Text font={latin} fontSize={.46} position-z={.08}>X{tile.rentMultiplier}</Text>
     </group>}
     {property && <>
       <RoundedBox args={[1.86,.07,.43]} position={[0,.01,-.68]} radius={.034} smoothness={1} receiveShadow>

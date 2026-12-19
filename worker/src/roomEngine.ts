@@ -1,16 +1,23 @@
 import { play, current, type Action, type Classic } from '../../src/utils/classicSandbox.ts';
+import type { BuildingLevel } from '../../src/types/game.ts';
 import { parseCharacter } from '../../src/utils/editorData.ts';
 import type { Profile, Room } from '../../src/types/room.ts';
 type Input = Record<string, unknown>;
 
+function isLevel(v: unknown): v is BuildingLevel {
+  return v === 0 || v === 1 || v === 2 || v === 3;
+}
+
 function actionFor(game: Classic, input: Input): Action {
   const { turn } = game;
-  const { type, index, kind, direction } = input;
+  const { type, index, kind, direction, parity, level, pick } = input;
   switch (turn.phase) {
     case 'WAITING_DRAW':
       if (type === 'DRAW_CARD') return { type: 'draw' };
       if (type === 'USE_HELPER' && (direction === 'forward' || direction === 'backward'))
         return { type: 'draw', direction };
+      if (type === 'ROLL_DICE')
+        return parity === 'odd' || parity === 'even' ? { type: 'roll', parity } : { type: 'roll' };
       break;
     case 'MOVING':
       if (type === 'LAND') return { type: 'finish' };
@@ -21,18 +28,38 @@ function actionFor(game: Classic, input: Input): Action {
         type ===
         { buy: 'BUY_PROPERTY', upgrade: 'UPGRADE_PROPERTY', takeover: 'TAKEOVER_PROPERTY' }[turn.offer]
       )
-        return { type: 'accept' };
+        return isLevel(level) ? { type: 'accept', level } : { type: 'accept' };
       break;
     case 'CHOOSING_WARP':
     case 'CHOOSING_FESTIVAL':
+    case 'CHOOSING_START_BUILD':
+      if (type === 'PASS' && turn.phase !== 'CHOOSING_WARP') return { type: 'pass' };
       if (
-        type === (turn.phase === 'CHOOSING_WARP' ? 'WARP_TO_TILE' : 'SET_FESTIVAL_X2') &&
+        type ===
+          {
+            CHOOSING_WARP: 'WARP_TO_TILE',
+            CHOOSING_FESTIVAL: 'SET_FESTIVAL_X2',
+            CHOOSING_START_BUILD: 'START_BUILD',
+          }[turn.phase] &&
         typeof index === 'number' &&
         Number.isInteger(index)
       )
         return { type: 'choose', index };
       break;
+    case 'CHANCE':
+      if (type === 'RESOLVE_CHANCE' || type === 'PASS') return { type: 'accept' };
+      break;
+    case 'MINIGAME':
+      if (type === 'MINIGAME_GUESS' && (pick === 'heads' || pick === 'tails'))
+        return { type: 'guess', pick };
+      if (type === 'MINIGAME_CASHOUT' || type === 'PASS') return { type: 'accept' };
+      break;
+    case 'CHOOSING_SHIELD':
+      if (type === 'USE_SHIELD') return { type: 'accept' };
+      if (type === 'PASS') return { type: 'pass' };
+      break;
     case 'CHOOSING_ISLAND_RELEASE':
+      if (type === 'ROLL_DICE') return { type: 'roll' };
       if (type === 'RELEASE' || type === 'SKIP') return { type: type === 'RELEASE' ? 'accept' : 'pass' };
       break;
     case 'RESOLVING_DEBT':

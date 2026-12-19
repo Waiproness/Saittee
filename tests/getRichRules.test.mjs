@@ -1,0 +1,185 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createClassic, play } from '../src/utils/classicSandbox.ts';
+import { makeClassicBoard } from '../src/utils/editorData.ts';
+import * as economy from '../src/utils/economy.ts';
+import { advance, timeout } from '../worker/src/roomEngine.ts';
+
+function freshGame() {
+  return createClassic(2, 15, { board: makeClassicBoard('campus') });
+}
+
+test('ลูกเต๋า 2d6 • เบิ้ลได้ทอยต่อ เบิ้ลครบ 3 ครั้งติดส่งเกาะร้าง 3 เทิร์น และทอยเบิ้ลหนีเกาะฟรี', () => {
+  let g = freshGame();
+  // เบิ้ลครั้งที่ 1 (1+1 = 2 -> ช่อง 2 MINIGAME, กดข้ามแล้วต้องได้ทอยต่อคนเดิม!)
+  g = play(g, { type: 'roll', dice: [1, 1] });
+  assert.equal(g.turn.phase, 'MOVING');
+  assert.deepEqual(g.turn.dice, { d1: 1, d2: 1, isDouble: true });
+  g = play(g, { type: 'finish' });
+  assert.equal(g.turn.phase, 'MINIGAME');
+  g = play(g, { type: 'pass' });
+  assert.equal(g.currentPlayerId, '0');
+  assert.equal(g.players[0].doublesCount, 1);
+
+  // เบิ้ลครั้งที่ 2 (4+4 = 8 -> ช่อง 10 EVENT, ได้ Free Rent และยังได้ทอยต่อ!)
+  g = play(g, { type: 'roll', dice: [4, 4] });
+  g = play(g, { type: 'finish' });
+  assert.equal(g.currentPlayerId, '0');
+  assert.equal(g.players[0].doublesCount, 2);
+
+  // เบิ้ลครั้งที่ 3 ติด -> บินเข้าเกาะร้างทันที (ช่อง 8, skipTurns = 3) และส่งเทิร์นให้ผู้เล่น 1
+  g = play(g, { type: 'roll', dice: [3, 3] });
+  assert.equal(g.players[0].position, 8);
+  assert.equal(g.players[0].skipTurns, 3);
+  assert.equal(g.currentPlayerId, '1');
+
+  // ผู้เล่น 1 เล่นจบตา (1+2 = 3 -> ช่อง 3, ผ่าน) กลับมาหาผู้เล่น 0 บนเกาะ
+  g = play(play(play(g, { type: 'roll', dice: [1, 2] }), { type: 'finish' }), { type: 'pass' });
+  assert.equal(g.currentPlayerId, '0');
+  assert.equal(g.turn.phase, 'CHOOSING_ISLAND_RELEASE');
+
+  // ทอยไม่เบิ้ลบนเกาะ -> ลดเหลือ 2 เทิร์นและส่งตา
+  const failEscape = play(g, { type: 'roll', dice: [2, 5] });
+  assert.equal(failEscape.players[0].skipTurns, 2);
+  assert.equal(failEscape.currentPlayerId, '1');
+
+  // ทอยเบิ้ลบนเกาะ -> หลุดเกาะฟรีและเดินต่อทันที!
+  const escaped = play(g, { type: 'roll', dice: [2, 2] });
+  assert.equal(escaped.turn.phase, 'MOVING');
+  assert.equal(escaped.players[0].skipTurns, 0);
+  assert.equal(escaped.turn.movement.finalIndex, 12);
+});
+
+test('ตัวช่วยเต๋า คี่/คู่ • หักตัวช่วยและออกแต้มตรงคี่หรือคู่เสมอ', () => {
+  const g = freshGame();
+  for (let i = 0; i < 10; i++) {
+    const odd = play(g, { type: 'roll', parity: 'odd' });
+    assert.equal((odd.turn.dice.d1 + odd.turn.dice.d2) % 2, 1);
+    assert.equal(odd.players[0].helperUsesLeft, 2);
+    const even = play(g, { type: 'roll', parity: 'even' });
+    assert.equal((even.turn.dice.d1 + even.turn.dice.d2) % 2, 0);
+  }
+});
+
+test('ช่อง CHANCE และการ์ดนางฟ้า • เก็บไว้กดใช้ป้องกันค่าเช่าเองได้ และช่อง MINIGAME คูณ 3 รอบ', () => {
+  let g = freshGame();
+  // เดินเข้าช่อง 4 (CHANCE) เปิดได้ ANGEL_SHIELD
+  g = play(g, { type: 'roll', dice: [1, 3] });
+  g = play(g, { type: 'finish', chanceId: 'ANGEL_SHIELD' });
+  assert.equal(g.turn.phase, 'CHANCE');
+  g = play(g, { type: 'accept' });
+  assert.equal(g.players[0].shields, 1);
+
+  // ให้ผู้เล่น 1 เป็นเจ้าของช่อง 5 Lv.1 แล้วผู้เล่น 0 ตกช่อง 5 -> ต้องถาม CHOOSING_SHIELD
+  const tile5 = { ...g.board[5], ownerId: '1', level: 1 };
+  const board = g.board.map((t, idx) => (idx === 5 ? tile5 : t));
+  let onEnemy = {
+    ...g,
+    board,
+    currentPlayerId: '0',
+    players: g.players.map((p, i) => (i === 0 ? { ...p, position: 3 } : p)),
+  };
+  onEnemy = play(play(onEnemy, { type: 'roll', dice: [1, 1] }), { type: 'finish' });
+  assert.equal(onEnemy.turn.phase, 'CHOOSING_SHIELD');
+  const usedShield = play(onEnemy, { type: 'accept' });
+  assert.equal(usedShield.players[0].shields, 0);
+  assert.equal(usedShield.players[0].cash, 10000);
+  assert.equal(usedShield.turn.phase, 'OFFER');
+
+  // ทดสอบ MINIGAME ช่อง 2 ชนะ 3 รอบรวดรับ ฿3,200
+  let mg = freshGame();
+  mg = play(play(mg, { type: 'roll', dice: [1, 1] }), { type: 'finish' });
+  assert.equal(mg.turn.phase, 'MINIGAME');
+  mg = play(mg, { type: 'guess', pick: 'heads', result: 'heads' });
+  assert.equal(mg.turn.pot, 800);
+  mg = play(mg, { type: 'guess', pick: 'tails', result: 'tails' });
+  assert.equal(mg.turn.pot, 1600);
+  mg = play(mg, { type: 'guess', pick: 'heads', result: 'heads' });
+  assert.equal(mg.players[0].cash, 13200);
+});
+
+test('โบนัสครบสี X2 • เทศกาลสะสม X4 • ซื้อบ้านหลายระดับ • ซื้อต่อสร้างแลนด์มาร์ก • ชนะพิเศษ 3 สี & ยกแถว', () => {
+  let g = freshGame();
+  // ซื้อช่อง 1 รวดเดียวเป็น Lv.2
+  g = play(play(g, { type: 'roll', dice: [1, 2] }), { type: 'finish' }); // index 3 (green)
+  g = play(g, { type: 'accept', level: 2 });
+  assert.equal(g.board[3].level, 2);
+  assert.equal(g.board[3].ownerId, '0');
+
+  // ถ้าผู้เล่น 0 ถือช่อง 1 ด้วย (ครบสี green: ช่อง 1 และ 3) ค่าเช่าต้องคูณ 2!
+  const singleRent = economy.getRent(g.board[3], '1', false, g.board);
+  const fullGreenBoard = g.board.map((t) => (t.index === 1 ? { ...t, ownerId: '0' } : t));
+  assert.equal(economy.getRent(fullGreenBoard[3], '1', false, fullGreenBoard), singleRent * 2);
+
+  // จัดเทศกาลซ้ำช่องเดิมสะสมเป็น X4
+  const fest1 = economy.applyFestival(fullGreenBoard, '0', 3);
+  const fest2 = economy.applyFestival(fest1, '0', 3);
+  assert.equal(fest2[3].rentMultiplier, 4);
+
+  // ซื้อต่อ + สร้างแลนด์มาร์กทันที (level: 3)
+  let tk = {
+    ...g,
+    currentPlayerId: '1',
+    players: g.players.map((p, i) => (i === 1 ? { ...p, position: 1, cash: 20000 } : p)),
+  };
+  tk = play(play(tk, { type: 'roll', dice: [1, 1] }), { type: 'finish' }); // ตกช่อง 3 ของผู้เล่น 0
+  assert.equal(tk.turn.phase, 'OFFER');
+  assert.equal(tk.turn.offer, 'takeover');
+  tk = play(tk, { type: 'accept', level: 3 });
+  assert.equal(tk.board[3].ownerId, '1');
+  assert.equal(tk.board[3].level, 3);
+
+  // Triple Color Victory: ถือครบ 3 โซนสีคนละด้าน (green, blue, pink) -> ชนะ TRIPLE_COLOR ทันที
+  const twoColorBoard = g.board.map((t) =>
+    t.kind === 'PROPERTY' && (t.zone === 'green' || t.zone === 'blue') ? { ...t, ownerId: '0' } : t,
+  );
+  assert.ok(economy.getVictoryWarnings(g.players, twoColorBoard).some((w) => w.includes('ครบ 2 สี')));
+  const threeColorBoard = twoColorBoard.map((t) =>
+    t.kind === 'PROPERTY' && t.zone === 'pink' ? { ...t, ownerId: '0' } : t,
+  );
+  assert.deepEqual(economy.getSpecialVictory(g.players, threeColorBoard), {
+    winnerIds: ['0'],
+    reason: 'TRIPLE_COLOR',
+  });
+
+  // Line Victory: ถือครบทุกแปลงในด้านแรก (index 0..7 -> ช่อง 1,3,5,6,7)
+  const lineBoard = g.board.map((t) =>
+    t.kind === 'PROPERTY' && t.index < 8 ? { ...t, ownerId: '1' } : t,
+  );
+  assert.deepEqual(economy.getSpecialVictory(g.players, lineBoard), {
+    winnerIds: ['1'],
+    reason: 'LINE_MONOPOLY',
+  });
+});
+
+test('Online RoomEngine • รองรับ ROLL_DICE และ timeout อัตโนมัติบน CHANCE / MINIGAME', () => {
+  let room = {
+    room_code: '123456',
+    room_name: 'Test',
+    board_id: null,
+    deck_id: null,
+    host_id: '0',
+    member_ids: ['0', '1'],
+    max_players: 2,
+    turn_limit: 15,
+    version: 1,
+    status: 'PLAYING',
+    deadline: new Date(30000).toISOString(),
+    game_state: freshGame(),
+  };
+  room = advance(room, '0', { type: 'ROLL_DICE', parity: 'even', version: room.version }, 1000);
+  assert.equal(room.game_state.turn.phase, 'MOVING');
+  assert.equal((room.game_state.turn.dice.d1 + room.game_state.turn.dice.d2) % 2, 0);
+
+  // ทดสอบ timeout ตอนค้างอยู่หน้า MINIGAME ต้องรับเงินสะสมแล้วส่งเทิร์นต่อได้ไม่ค้าง
+  const inMinigame = {
+    ...room,
+    game_state: {
+      ...room.game_state,
+      turn: { phase: 'MINIGAME', round: 2, pot: 800, lastFlip: 'heads', won: true },
+    },
+  };
+  const resolved = timeout(inMinigame, 50000);
+  assert.equal(resolved.game_state.players[0].cash, 10800);
+  assert.equal(resolved.game_state.turn.phase, 'WAITING_DRAW');
+});
