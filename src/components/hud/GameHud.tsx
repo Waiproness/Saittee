@@ -9,12 +9,10 @@ import { LandedTileCard, TileDetailCard } from './LandedTileCard';
 import { EventFeed, TurnChoicePanel } from './TurnActions';
 import { Camera, Gauge, Moon, Settings, Sun, Timer, Volume2, VolumeX, X } from 'lucide-react';
 import type { GameSpeed, RoundLimit } from '../../types/game';
-import { current, type Classic, type Action } from '../../utils/classicSandbox';
+import { current, GAME_SPEEDS, type Classic, type Action } from '../../utils/classicSandbox';
 import { getBankSaleValue } from '../../utils/economy';
 import { isMuted, toggleMute } from '../../utils/sfx';
 import { useTheme } from '../../utils/theme';
-
-const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
 interface Props {
   game: Classic;
@@ -69,7 +67,7 @@ export function GameHud({
   const [muted, setMuted] = useState(isMuted);
   const [theme, toggleTheme] = useTheme();
   const speed: GameSpeed = game.speed ?? 1;
-  const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
+  const nextSpeed = GAME_SPEEDS[(GAME_SPEEDS.indexOf(speed) + 1) % GAME_SPEEDS.length]!;
   const [count, setCount] = useState(game.players.length);
   const [limit, setLimit] = useState(game.roundLimit);
   const [selectedContent, setSelectedContent] = useState(selection);
@@ -190,15 +188,15 @@ export function GameHud({
               ))}
             </div>
             <div>
-              {([15, 20] as const).map((n) => (
+              {([15, 20, 0] as const).map((n) => (
                 <button key={n} aria-pressed={limit === n} onClick={() => setLimit(n)}>
-                  {n} รอบ
+                  {n ? `${n} รอบ` : 'Last Man Standing'}
                 </button>
               ))}
             </div>
             <div className="grid gap-2 w-full text-left">
-              {(['board', 'deck', 'character'] as const).map((kind) => {
-                const labels = { board: 'กระดาน', deck: 'สำรับ', character: 'ตัวละครผู้เล่น 1' };
+              {(['board', 'deck'] as const).map((kind) => {
+                const labels = { board: 'กระดาน', deck: 'สำรับ' };
                 return (
                   <label key={kind} className="grid text-sm">
                     {labels[kind]}

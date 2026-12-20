@@ -1,7 +1,19 @@
 import type { Profile } from '../types/room';
 import type { ClassicContent } from '../utils/customLibrary';
 
-const seat = new URLSearchParams(location.search).get('seat') || '1';
+const SEAT_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
+function resolveSeat() {
+  const fromUrl = new URLSearchParams(location.search).get('seat');
+  if (fromUrl && SEAT_PATTERN.test(fromUrl)) return fromUrl;
+  const key = 'saittee:tab-seat';
+  let tabSeat = sessionStorage.getItem(key);
+  if (!tabSeat || !SEAT_PATTERN.test(tabSeat)) {
+    tabSeat = 't' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+    sessionStorage.setItem(key, tabSeat);
+  }
+  return tabSeat;
+}
+const seat = resolveSeat();
 export const seatQuery = '?seat=' + encodeURIComponent(seat);
 export const resumeKey = 'saittee:room:' + seat;
 export function errorText(error: unknown) {
@@ -37,6 +49,35 @@ export function ensureProfile() {
     signingIn = undefined;
   });
   return signingIn;
+}
+
+export async function getSession(): Promise<Profile | null> {
+  const { profile } = await api<{ profile: Profile | null }>('auth/me');
+  return profile;
+}
+
+export function signUp(username: string, password: string, displayName?: string) {
+  return api<Profile>('auth/signup', {
+    username,
+    password,
+    ...(displayName?.trim() ? { display_name: displayName.trim() } : {}),
+  });
+}
+
+export function signIn(username: string, password: string) {
+  return api<Profile>('auth/signin', { username, password });
+}
+
+export function signInGuest(displayName?: string) {
+  return api<Profile>(
+    'auth/guest',
+    displayName?.trim() ? { display_name: displayName.trim() } : {},
+  );
+}
+
+export async function logout() {
+  sessionStorage.removeItem(resumeKey);
+  await api<{ ok: boolean }>('auth/logout', {});
 }
 
 export async function publishItem(

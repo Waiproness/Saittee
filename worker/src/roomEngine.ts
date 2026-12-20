@@ -1,6 +1,5 @@
-import { play, current, type Action, type Classic } from '../../src/utils/classicSandbox.ts';
+import { play, current, isGameSpeed, pickUniquePawnColor, type Action, type Classic } from '../../src/utils/classicSandbox.ts';
 import type { BuildingLevel } from '../../src/types/game.ts';
-import { parseCharacter } from '../../src/utils/editorData.ts';
 import type { Profile, Room } from '../../src/types/room.ts';
 type Input = Record<string, unknown>;
 
@@ -74,9 +73,15 @@ function actionFor(game: Classic, input: Input): Action {
   throw new Error('คำสั่งไม่ตรงกับเทิร์น');
 }
 
+function movingDuration(game: Classic): number {
+  const spd = game.speed ?? 1;
+  const steps = game.turn.phase === 'MOVING' ? game.turn.movement.path.length : 0;
+  return Math.max(9000, Math.round((3000 + steps * 350) / spd) + 2000);
+}
+
 function commit(room: Room, game: Classic, now: number): Room {
   const over = game.turn.phase === 'GAME_OVER';
-  const duration = game.turn.phase === 'MOVING' ? 9000 : 30000;
+  const duration = game.turn.phase === 'MOVING' ? movingDuration(game) : 30000;
   const deadline = now + duration;
   if (game.turn.phase === 'WAITING_DRAW')
     game = { ...game, turn: { phase: 'WAITING_DRAW', deadlineAt: deadline } };
@@ -89,17 +94,18 @@ function commit(room: Room, game: Classic, now: number): Room {
   };
 }
 
-export function join(room: Room, profile: Profile, character: unknown): Room {
+export function join(room: Room, profile: Profile, _character?: unknown): Room {
   if (room.member_ids.includes(profile.id)) return room;
   if (room.status !== 'LOBBY' || room.member_ids.length >= room.max_players)
     throw new Error('ห้องเต็มหรือเริ่มเกมแล้ว');
   const game = room.game_state;
+  const color = pickUniquePawnColor(game.players.map((p) => p.character.color));
   const player = {
     ...game.players[0]!,
     id: profile.id,
     playerTag: profile.player_tag,
     displayName: profile.display_name,
-    character: parseCharacter(character),
+    character: { id: profile.id, name: profile.display_name, color, shape: 'pawn' as const },
   };
   return {
     ...room,
@@ -115,12 +121,18 @@ export function advance(room: Room, id: string, input: Input, now: number): Room
   const game = room.game_state;
   if (input.type === 'SET_SPEED') {
     if (room.host_id !== id) throw new Error('เฉพาะหัวหน้าห้องเท่านั้นที่ปรับความเร็วได้');
-    if (input.speed !== 1 && input.speed !== 1.5 && input.speed !== 2)
+    if (!isGameSpeed(input.speed))
       throw new Error('ความเร็วไม่ถูกต้อง');
+    const updatedGame = { ...game, speed: input.speed };
+    const nextDeadline =
+      updatedGame.turn.phase === 'MOVING' && room.deadline
+        ? new Date(Math.max(Date.parse(room.deadline), now + movingDuration(updatedGame))).toISOString()
+        : room.deadline;
     return {
       ...room,
       version: room.version + 1,
-      game_state: { ...game, speed: input.speed },
+      deadline: nextDeadline,
+      game_state: updatedGame,
     };
   }
   if (
@@ -148,14 +160,19 @@ export function timeout(room: Room, now: number): Room {
   let game = room.game_state;
   // แสดงหน้าไพ่และเส้นทางก่อนเดินต่อ แม้เจ้าของเทิร์นจะหลุดไปแล้ว
   if (game.turn.phase === 'WAITING_DRAW') {
-    const drawn = play(game, { type: 'draw' });
-    if (drawn.turn.phase !== 'MOVING') throw new Error('Draw failed');
+    const drawn = play(game, { type: 'roll' });
+    // เบิ้ลครั้งที่สามส่งเข้าเกาะทันทีโดยไม่มีแอนิเมชันเดิน
+    if (drawn.turn.phase !== 'MOVING') return commit(room, drawn, now);
     const moving = commit(room, { ...drawn, turn: { ...drawn.turn, auto: true } }, now);
     const spd = room.game_state.speed ?? 1;
     const duration = Math.round((2500 + drawn.turn.movement.path.length * 320) / spd);
     return { ...moving, deadline: new Date(now + duration).toISOString() };
   }
-  while (game.turnNumber === room.game_state.turnNumber && game.turn.phase !== 'GAME_OVER') {
+  while (
+    game.turnNumber === room.game_state.turnNumber &&
+    game.turn.phase !== 'GAME_OVER' &&
+    game.turn.phase !== 'WAITING_DRAW'
+  ) {
     const before = game;
     switch (game.turn.phase) {
       case 'MOVING':

@@ -6,17 +6,16 @@ import { PlayerPawn } from '../components/3d/PlayerPawn';
 import { Field } from '../components/editor/EditorControls';
 import { ensureProfile, errorText, api, resumeKey } from '../lib/api';
 import { type Connection, useRoomSync } from '../hooks/useRoomSync';
-import { makeClassicBoard, importClassicBoard, parseCharacter, parseDeck, themes } from '../utils/editorData';
+import { makeClassicBoard, importClassicBoard, parseDeck, themes } from '../utils/editorData';
 import { readLibrary } from '../utils/customLibrary';
+import { GAME_SPEEDS } from '../utils/classicSandbox';
 import { sampleCards } from '../utils/sandbox';
 import type { BoardTemplate, Character, EventCard, GameSpeed } from '../types/game';
 import type { Profile } from '../types/room';
 import { RoomGame } from './RoomGame';
 import { useTheme } from '../utils/theme';
-import { Gauge, Moon, Sun } from 'lucide-react';
+import { Gauge, LogOut, Moon, Sun } from 'lucide-react';
 import '../online.css';
-
-const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
 const tracking = new Vector3();
 function Lineup({ characters }: { characters: readonly Character[] }) {
@@ -59,20 +58,17 @@ interface Item<T> {
   data: T;
 }
 interface Library {
-  characters: Item<Character>[];
   boards: Item<BoardTemplate>[];
   decks: Item<EventCard[]>[];
 }
 
 async function libraryFor(): Promise<Library> {
   type CloudItem = { id: string; name: string; data: unknown };
-  const [characters, boards, decks] = await Promise.all([
-    api<CloudItem[]>('characters'),
+  const [boards, decks] = await Promise.all([
     api<CloudItem[]>('boards'),
     api<CloudItem[]>('decks'),
   ]);
   const library: Library = {
-    characters: characters.map((item) => ({ name: item.name, data: parseCharacter(item.data) })),
     boards: boards.map((item) => ({
       name: item.name,
       cloudId: item.id,
@@ -81,19 +77,10 @@ async function libraryFor(): Promise<Library> {
     decks: decks.map((item) => ({ name: item.name, cloudId: item.id, data: parseDeck(item.data) })),
   };
   const local = <T,>(item: Item<T>) => ({ name: item.name + ' (เครื่องนี้)', data: item.data });
-  library.characters.unshift(...readLibrary('character').map(local));
   library.boards.unshift(...readLibrary('board').map(local));
   library.decks.unshift(...readLibrary('deck').map(local));
   for (const theme of themes) library.boards.push({ name: theme, data: makeClassicBoard(theme) });
   library.decks.push({ name: 'Campus Go!', data: sampleCards });
-  for (const [shape, color, name] of [
-    ['pawn', '#fa5269', 'มะลิ'],
-    ['robot', '#358aff', 'ทะเล'],
-    ['duck', '#ffac21', 'มะม่วง'],
-    ['capsule', '#29bf83', 'ใบเตย'],
-  ] as const) {
-    library.characters.push({ name, data: { id: shape, shape, color, name } });
-  }
   return library;
 }
 
@@ -115,7 +102,7 @@ function RoomView({
         <p role="status">กำลังเชื่อมต่อห้อง {initial.code}…</p>
         <button
           onClick={() => {
-            localStorage.removeItem(resumeKey);
+            sessionStorage.removeItem(resumeKey);
             leave();
           }}
         >
@@ -169,8 +156,8 @@ function RoomView({
                 {!host && <small className="opacity-75">(ปรับได้เฉพาะหัวหน้าห้อง)</small>}
               </span>
               {host && (
-                <div className="flex gap-2">
-                  {SPEEDS.map((s) => (
+                <div className="flex flex-wrap gap-2">
+                  {GAME_SPEEDS.map((s) => (
                     <button
                       key={s}
                       type="button"
@@ -215,17 +202,22 @@ function RoomView({
   );
 }
 
-export function LobbyPage() {
+interface LobbyProps {
+  initialProfile?: Profile;
+  onProfileChange?: (profile: Profile) => void;
+  onLogout?: () => void;
+}
+
+export function LobbyPage({ initialProfile, onProfileChange, onLogout }: LobbyProps = {}) {
   const [theme, toggleTheme] = useTheme();
-  const [profile, setProfile] = useState<Profile>();
+  const [profile, setProfile] = useState<Profile | undefined>(initialProfile);
   const [library, setLibrary] = useState<Library>();
   const [room, setRoom] = useState<Connection>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('Campus Go!');
-  const [display, setDisplay] = useState('');
-  const [character, setCharacter] = useState(0);
+  const [display, setDisplay] = useState(initialProfile?.display_name ?? '');
   const [board, setBoard] = useState(0);
   const [deck, setDeck] = useState(0);
   const [capacity, setCapacity] = useState(4);
@@ -233,17 +225,17 @@ export function LobbyPage() {
   useEffect(() => {
     let stopped = false;
     async function init() {
-      const user = await ensureProfile();
+      const user = initialProfile ?? (await ensureProfile());
       if (stopped) return;
       setProfile(user);
       setDisplay(user.display_name);
-      const resume = localStorage.getItem(resumeKey);
+      const resume = sessionStorage.getItem(resumeKey);
       if (resume) {
         let saved: unknown;
         try {
           saved = JSON.parse(resume);
         } catch {
-          localStorage.removeItem(resumeKey);
+          sessionStorage.removeItem(resumeKey);
         }
         if (
           saved &&
@@ -275,7 +267,7 @@ export function LobbyPage() {
     try {
       const user = await api<Profile>('profiles', { display_name: display.trim() }, 'PUT');
       setProfile(user);
-      const pawn = library.characters[character]!.data;
+      onProfileChange?.(user);
       const roomCode =
         action === 'join'
           ? code
@@ -284,14 +276,13 @@ export function LobbyPage() {
                 name,
                 capacity,
                 limit,
-                character: pawn,
                 board_id: library.boards[board]!.cloudId,
                 deck_id: library.decks[deck]!.cloudId,
                 board: library.boards[board]!.data,
                 cards: library.decks[deck]!.data,
               })
             ).room_code;
-      setRoom({ code: roomCode, character: pawn });
+      setRoom({ code: roomCode });
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -323,6 +314,11 @@ export function LobbyPage() {
             <a className="studio-link" href="#game">
               เล่นออฟไลน์
             </a>
+            {onLogout && (
+              <button type="button" className="inline-flex items-center gap-2" onClick={onLogout}>
+                <LogOut size={18} /> ออกจากระบบ
+              </button>
+            )}
           </nav>
         </header>
         <>
@@ -335,8 +331,12 @@ export function LobbyPage() {
           {library && profile && (
             <div className="lobby-columns grid gap-5 mt-6">
               <section className="studio-pane grid content-start gap-4">
-                <h2>Player ID #{profile.player_tag}</h2>
-                <Lineup characters={[library.characters[character]!.data]} />
+                <h2>
+                  Player ID #{profile.player_tag}{' '}
+                  <small className="text-sm font-normal opacity-75">
+                    ({profile.username ? `@${profile.username}` : 'Guest'})
+                  </small>
+                </h2>
                 <Field name="ชื่อที่แสดง">
                   <input
                     required
@@ -345,15 +345,7 @@ export function LobbyPage() {
                     onChange={(e) => setDisplay(e.target.value)}
                   />
                 </Field>
-                <Field name="ตัวละคร">
-                  <select value={character} onChange={(e) => setCharacter(Number(e.target.value))}>
-                    {library.characters.map((item, i) => (
-                      <option key={i} value={i}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                <p className="text-sm opacity-75">🎨 สีตัวหมากจะถูกสุ่มอัตโนมัติไม่ให้ซ้ำกันเมื่อเข้าห้อง</p>
               </section>
               <div className="grid gap-4 content-start">
                 <form
@@ -368,10 +360,9 @@ export function LobbyPage() {
                       required
                       pattern="[0-9]{6}"
                       inputMode="numeric"
-                      maxLength={6}
                       placeholder="รหัสห้อง 6 หลัก"
                       value={code}
-                      onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     />
                   </Field>
                   <button disabled={busy || !display.trim()}>เข้าร่วมห้อง</button>

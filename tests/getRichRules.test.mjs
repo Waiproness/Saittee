@@ -10,6 +10,21 @@ function freshGame() {
   return createClassic(2, 15, { board: makeClassicBoard('campus') });
 }
 
+test('dice cards only return from discard after the draw pile is empty', () => {
+  const game = freshGame();
+  const used = { id: 'used', title: 'Bonus', description: 'Pay once', steps: 3, moneyDelta: 100 };
+  const remaining = { id: 'remaining', title: 'Other', description: 'Other roll', steps: 4 };
+  const roll = (deck) => play({ ...game, deck }, { type: 'roll', dice: [1, 2] });
+  const waiting = roll({ drawPile: [remaining], discardPile: [used] });
+  assert.notEqual(waiting.turn.card.id, used.id);
+  assert.equal(waiting.turn.movement.finalIndex, 3);
+  assert.deepEqual(waiting.deck.discardPile, [used]);
+  const reshuffled = roll({ drawPile: [], discardPile: [used, remaining] });
+  assert.equal(reshuffled.turn.card.id, used.id);
+  assert.deepEqual(reshuffled.deck.drawPile, [remaining]);
+  assert.deepEqual(reshuffled.deck.discardPile, [used]);
+});
+
 test('ลูกเต๋า 2d6 • เบิ้ลได้ทอยต่อ เบิ้ลครบ 3 ครั้งติดส่งเกาะร้าง 3 เทิร์น และทอยเบิ้ลหนีเกาะฟรี', () => {
   let g = freshGame();
   // เบิ้ลครั้งที่ 1 (1+1 = 2 -> ช่อง 2 MINIGAME, กดข้ามแล้วต้องได้ทอยต่อคนเดิม!)
@@ -235,10 +250,63 @@ test('SET_SPEED • เฉพาะหัวหน้าห้องปรับ
   };
   // ผู้เล่น 1 (ไม่ใช่ host) ปรับความเร็วไม่ได้
   assert.throws(() => advance(room, '1', { type: 'SET_SPEED', speed: 2, version: room.version }, 1000));
-  // ผู้เล่น 0 (host) ปรับได้แม้ไม่ใช่เทิร์นตัวเอง
-  room = advance(room, '0', { type: 'SET_SPEED', speed: 2, version: room.version }, 1000);
-  assert.equal(room.game_state.speed, 2);
+  // ผู้เล่น 0 (host) ปรับได้แม้ไม่ใช่เทิร์นตัวเอง (รองรับ 0.25, 0.5, 0.75, 1, 1.5, 2)
+  for (const speed of [0.25, 0.5, 0.75, 1, 1.5, 2]) {
+    room = advance(room, '0', { type: 'SET_SPEED', speed, version: room.version }, 1000);
+    assert.equal(room.game_state.speed, speed);
+  }
   assert.throws(() => advance(room, '0', { type: 'SET_SPEED', speed: 5, version: room.version }, 1000));
+  assert.throws(() => advance(room, '0', { type: 'SET_SPEED', speed: 0, version: room.version }, 1000));
+
+  // ที่ความเร็ว 0.25x เวลา MOVING deadline ต้องขยายรองรับอนิเมชันไม่ให้ตัดเทิร์นก่อนถึง
+  room = advance(room, '0', { type: 'SET_SPEED', speed: 2, version: room.version }, 1000);
+  let moving = advance(room, '1', { type: 'ROLL_DICE', version: room.version }, 1000);
+  assert.equal(moving.game_state.turn.phase, 'MOVING');
+  const fastDeadline = Date.parse(moving.deadline);
+  // ลดความเร็วเป็น 0.25x กลางทางต้องขยาย deadline ตาม
+  moving = advance(moving, '0', { type: 'SET_SPEED', speed: 0.25, version: moving.version }, 1500);
+  assert.ok(Date.parse(moving.deadline) > fastDeadline);
+  assert.ok(Date.parse(moving.deadline) - 1500 > 15000);
+});
+
+test('แจ้งเตือนเมื่อซื้อต่อไม่ได้, ป้องกัน index ผิดใน play(), อัปเดต lastLanded เมื่อถูกส่งเข้าเกาะ และสุ่มสีไม่ซ้ำ', () => {
+  const g = freshGame();
+  assert.equal(new Set(g.players.map((p) => p.character.color)).size, g.players.length);
+
+  // แลนด์มาร์ก Lv.3 ซื้อต่อไม่ได้ + แจ้งเหตุผลใน log
+  let lm = {
+    ...g,
+    board: g.board.map((t) => (t.index === 3 ? { ...t, ownerId: '1', level: 3 } : t)),
+  };
+  lm = play(play(lm, { type: 'roll', dice: [1, 2] }), { type: 'finish' });
+  assert.equal(lm.turn.phase, 'WAITING_DRAW');
+  assert.ok(lm.log.some((entry) => entry.includes('แลนด์มาร์ก ซื้อต่อไม่ได้')));
+
+  // เงินหลังจ่ายค่าเช่าไม่พอซื้อต่อ + แจ้งจำนวนเงินที่ต้องการใน log
+  let poor = {
+    ...g,
+    players: g.players.map((p) => (p.id === '0' ? { ...p, cash: 500 } : p)),
+    board: g.board.map((t) => (t.index === 3 ? { ...t, ownerId: '1', level: 0, price: 600 } : t)),
+  };
+  poor = play(play(poor, { type: 'roll', dice: [1, 2] }), { type: 'finish' });
+  assert.equal(poor.turn.phase, 'WAITING_DRAW');
+  assert.ok(poor.log.some((entry) => entry.includes('ซื้อต่อไม่ได้ (ต้องใช้ ฿900)')));
+
+  // คำสั่งผิด index ใน CHOOSING_FESTIVAL และ RESOLVING_DEBT ต้องคืน state เดิมไม่โยน error
+  const fest = { ...g, turn: { phase: 'CHOOSING_FESTIVAL' } };
+  assert.equal(play(fest, { type: 'choose', index: 3 }), fest);
+  const debt = {
+    ...g,
+    turn: { phase: 'RESOLVING_DEBT', debt: { debtorId: '0', creditorId: null, amount: 500 } },
+  };
+  assert.equal(play(debt, { type: 'sell', index: 3, kind: 'BUILDING' }), debt);
+
+  // เบิ้ล 3 ครั้งติดส่งเข้าเกาะต้องอัปเดต lastLanded เป็นช่อง 8
+  const tripled = play(
+    { ...g, players: g.players.map((p) => (p.id === '0' ? { ...p, doublesCount: 2 } : p)) },
+    { type: 'roll', dice: [3, 3] },
+  );
+  assert.equal(tripled.lastLanded?.tileIndex, 8);
 });
 
 test('สถานที่รองรับ description + imageUrl, บันทึก lastLanded เมื่อเหยียบ และ sampleCards ไม่มีถอยหลัง', () => {

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GameScene } from '../components/3d/GameScene';
 import { Camera, Gauge, Moon, Sun, Timer, Volume2, VolumeX } from 'lucide-react';
 import { CenterBoardHUD } from '../components/hud/CenterBoardHUD';
 import { EmoteBar } from '../components/hud/EmoteBar';
-import type { DiceParity, Direction } from '../utils/classicSandbox';
+import { GAME_SPEEDS, type DiceParity, type Direction } from '../utils/classicSandbox';
 import { PlayerPanel } from '../components/hud/PlayerPanel';
 import { GameLog } from '../components/hud/GameLog';
 import { CardOverlay } from '../components/hud/CardOverlay';
@@ -14,8 +14,6 @@ import type { GameSpeed } from '../types/game';
 import type { Room, SendAction } from '../types/room';
 import { isMuted, toggleMute } from '../utils/sfx';
 import { useTheme } from '../utils/theme';
-
-const SPEEDS: readonly GameSpeed[] = [1, 1.5, 2];
 
 interface Props {
   room: Room;
@@ -32,17 +30,24 @@ export function RoomGame({ room, userId, online, seconds, pending, send, emote, 
   const game = room.game_state;
   const { turn, turnNumber } = game;
   const [revealed, setRevealed] = useState(0);
+  const [landedTurn, setLandedTurn] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [follow, setFollow] = useState(true);
   const [muted, setMuted] = useState(isMuted);
   const [theme, toggleTheme] = useTheme();
   const isHost = userId === room.host_id;
   const speed: GameSpeed = game.speed ?? 1;
-  const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
+  const nextSpeed = GAME_SPEEDS[(GAME_SPEEDS.indexOf(speed) + 1) % GAME_SPEEDS.length]!;
   const active = game.players.find((p) => p.id === game.currentPlayerId)!;
   const mine = active.id === userId;
   const waiting = turn.phase === 'WAITING_DRAW';
   const [panel, setPanel] = useState<'log' | 'emote' | null>(null);
+
+  useEffect(() => {
+    if (mine && turn.phase === 'MOVING' && !turn.auto && landedTurn === turnNumber && !pending) {
+      void send('land');
+    }
+  }, [mine, turn, turnNumber, landedTurn, pending, send]);
 
   const draw = (direction?: Direction) => {
     if (waiting && mine && !pending) {
@@ -70,7 +75,7 @@ export function RoomGame({ room, userId, online, seconds, pending, send, emote, 
           emote={emote}
           follow={follow}
           onMoveComplete={() => {
-            if (mine && turn.phase === 'MOVING' && !turn.auto) void send('land');
+            if (mine && turn.phase === 'MOVING' && !turn.auto) setLandedTurn(turnNumber);
           }}
         />
       </section>

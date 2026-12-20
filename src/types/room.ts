@@ -45,4 +45,6 @@ export interface Profile {
   player_tag: string;
   display_name: string;
   avatar_url: string | null;
+  username?: string | null;
+  is_guest?: boolean;
 }

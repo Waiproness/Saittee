@@ -1,7 +1,8 @@
 import type { Profile, Room } from '../../src/types/room';
-import { optionalImage, parseCharacter, record } from '../../src/utils/editorData';
-import { createClassic } from '../../src/utils/classicSandbox';
+import { optionalImage, record } from '../../src/utils/editorData';
+import { createClassic, pickUniquePawnColor } from '../../src/utils/classicSandbox';
 import { ApiError, boardInput, checked, deckInput, label, library, readItems } from './library';
+import { hashPassword, parsePassword, parseUsername, verifyPassword } from './auth';
 export { GameRoomDO } from './GameRoomDO';
 
 export interface Env {
@@ -14,17 +15,71 @@ async function hash(token: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
-async function session(req: Request, db: D1Database, cookie: string) {
-  const token = req.headers
-    .get('Cookie')
-    ?.split(/;\s*/)
-    .find((v) => v.startsWith(cookie + '='))
-    ?.slice(cookie.length + 1);
+function cookieToken(req: Request, cookie: string) {
+  return (
+    req.headers
+      .get('Cookie')
+      ?.split(/;\s*/)
+      .find((v) => v.startsWith(cookie + '='))
+      ?.slice(cookie.length + 1) || null
+  );
+}
+function formatProfile(row: {
+  id: string;
+  player_tag: string;
+  display_name: string;
+  avatar_url: string | null;
+  username?: string | null;
+}): Profile {
+  return {
+    id: row.id,
+    player_tag: row.player_tag,
+    display_name: row.display_name,
+    avatar_url: row.avatar_url,
+    username: row.username ?? null,
+    is_guest: !row.username,
+  };
+}
+async function session(req: Request, db: D1Database, cookie: string): Promise<Profile | null> {
+  const token = cookieToken(req, cookie);
   if (!token) return null;
-  return db
-    .prepare('SELECT id,player_tag,display_name,avatar_url FROM profiles WHERE session_hash=?')
-    .bind(await hash(token))
-    .first<Profile>();
+  const tokenHash = await hash(token);
+  type Row = {
+    id: string;
+    player_tag: string;
+    display_name: string;
+    avatar_url: string | null;
+    username: string | null;
+  };
+  const fromSessions = await db
+    .prepare(
+      'SELECT p.id,p.player_tag,p.display_name,p.avatar_url,a.username FROM sessions s JOIN profiles p ON p.id=s.profile_id LEFT JOIN accounts a ON a.profile_id=p.id WHERE s.token_hash=?',
+    )
+    .bind(tokenHash)
+    .first<Row>();
+  if (fromSessions) return formatProfile(fromSessions);
+  const legacy = await db
+    .prepare(
+      'SELECT p.id,p.player_tag,p.display_name,p.avatar_url,a.username FROM profiles p LEFT JOIN accounts a ON a.profile_id=p.id WHERE p.session_hash=?',
+    )
+    .bind(tokenHash)
+    .first<Row>();
+  return legacy ? formatProfile(legacy) : null;
+}
+function sessionCookieHeader(cookie: string, token: string, secure: boolean, clear = false) {
+  const persistent = !/^saittee_t[0-9a-f]{12}$/.test(cookie);
+  const age = clear ? '; Max-Age=0' : persistent ? '; Max-Age=31536000' : '';
+  return `${cookie}=${clear ? '' : token}; Path=/api; HttpOnly; SameSite=Strict${age}${secure ? '; Secure' : ''}`;
+}
+async function issueSession(db: D1Database, profile: Profile, cookie: string, secure: boolean) {
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  await db
+    .prepare('INSERT INTO sessions(token_hash,profile_id) VALUES(?,?)')
+    .bind(await hash(token), profile.id)
+    .run();
+  return Response.json(profile, {
+    headers: { 'Set-Cookie': sessionCookieHeader(cookie, token, secure) },
+  });
 }
 async function profileResponse(
   db: D1Database,
@@ -35,15 +90,23 @@ async function profileResponse(
 ) {
   const id = user?.id ?? crypto.randomUUID();
   const player_tag = user?.player_tag ?? crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
+  const rawName = typeof body.display_name === 'string' ? body.display_name.trim() : '';
   const display_name =
-    body.display_name === undefined
+    body.display_name === undefined || (user === null && !rawName)
       ? (user?.display_name ?? 'ผู้เล่น ' + player_tag.slice(0, 4))
       : label(body.display_name, 32);
   const avatar_url =
     body.avatar_url === undefined
       ? (user?.avatar_url ?? null)
       : checked(() => optionalImage('imageUrl', body.avatar_url ?? '').imageUrl ?? null);
-  const profile = { id, player_tag, display_name, avatar_url };
+  const profile: Profile = {
+    id,
+    player_tag,
+    display_name,
+    avatar_url,
+    username: user?.username ?? null,
+    is_guest: user ? (user.is_guest ?? !user.username) : true,
+  };
   if (user) {
     if (user.display_name !== display_name || user.avatar_url !== avatar_url)
       await db
@@ -52,21 +115,74 @@ async function profileResponse(
         .run();
     return Response.json(profile);
   }
-  const token = crypto.randomUUID() + crypto.randomUUID();
+  const placeholderHash = await hash(crypto.randomUUID() + crypto.randomUUID());
   await db
     .prepare('INSERT INTO profiles(id,player_tag,display_name,avatar_url,session_hash) VALUES(?,?,?,?,?)')
-    .bind(id, player_tag, display_name, avatar_url, await hash(token))
+    .bind(id, player_tag, display_name, avatar_url, placeholderHash)
     .run();
-  return Response.json(profile, {
-    headers: {
-      'Set-Cookie':
-        cookie +
-        '=' +
-        token +
-        '; Path=/api; HttpOnly; SameSite=Strict; Max-Age=31536000' +
-        (secure ? '; Secure' : ''),
-    },
-  });
+  return issueSession(db, profile, cookie, secure);
+}
+async function signUp(db: D1Database, body: Body, cookie: string, secure: boolean) {
+  const { display, key } = checked(() => parseUsername(body.username));
+  const password = checked(() => parsePassword(body.password));
+  const rawName = typeof body.display_name === 'string' ? body.display_name.trim() : '';
+  const display_name = rawName ? label(rawName, 32) : display;
+  const existing = await db.prepare('SELECT 1 FROM accounts WHERE username=?').bind(key).first();
+  if (existing) throw new ApiError('ชื่อผู้ใช้นี้มีคนใช้แล้ว', 409);
+  const id = crypto.randomUUID();
+  const player_tag = crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
+  const pwHash = await hashPassword(password);
+  const placeholderHash = await hash(crypto.randomUUID() + crypto.randomUUID());
+  try {
+    await db.batch([
+      db
+        .prepare('INSERT INTO profiles(id,player_tag,display_name,avatar_url,session_hash) VALUES(?,?,?,NULL,?)')
+        .bind(id, player_tag, display_name, placeholderHash),
+      db
+        .prepare('INSERT INTO accounts(profile_id,username,password_hash) VALUES(?,?,?)')
+        .bind(id, key, pwHash),
+    ]);
+  } catch (error) {
+    if (String(error).includes('UNIQUE')) throw new ApiError('ชื่อผู้ใช้นี้มีคนใช้แล้ว', 409);
+    throw error;
+  }
+  return issueSession(
+    db,
+    { id, player_tag, display_name, avatar_url: null, username: key, is_guest: false },
+    cookie,
+    secure,
+  );
+}
+async function signIn(db: D1Database, body: Body, cookie: string, secure: boolean) {
+  const { key } = checked(() => parseUsername(body.username));
+  const password = checked(() => parsePassword(body.password));
+  const row = await db
+    .prepare(
+      'SELECT p.id,p.player_tag,p.display_name,p.avatar_url,a.username,a.password_hash FROM accounts a JOIN profiles p ON p.id=a.profile_id WHERE a.username=?',
+    )
+    .bind(key)
+    .first<{
+      id: string;
+      player_tag: string;
+      display_name: string;
+      avatar_url: string | null;
+      username: string;
+      password_hash: string;
+    }>();
+  if (!row || !(await verifyPassword(password, row.password_hash))) {
+    throw new ApiError('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 401);
+  }
+  return issueSession(db, formatProfile(row), cookie, secure);
+}
+async function logout(req: Request, db: D1Database, cookie: string, secure: boolean) {
+  const token = cookieToken(req, cookie);
+  if (token) {
+    await db.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await hash(token)).run();
+  }
+  return Response.json(
+    { ok: true },
+    { headers: { 'Set-Cookie': sessionCookieHeader(cookie, '', secure, true) } },
+  );
 }
 
 async function upload(req: Request, env: Env) {
@@ -108,7 +224,6 @@ async function createRoom(env: Env, user: Profile, b: Body) {
   const setup = checked(() => ({
     board: boardInput(board, name),
     deck: deckInput(cards),
-    character: parseCharacter(b.character),
   }));
   const game = createClassic(2, limit, setup);
   const host = {
@@ -116,6 +231,12 @@ async function createRoom(env: Env, user: Profile, b: Body) {
     id: user.id,
     playerTag: user.player_tag,
     displayName: user.display_name,
+    character: {
+      id: user.id,
+      name: user.display_name,
+      color: pickUniquePawnColor([]),
+      shape: 'pawn' as const,
+    },
   };
   for (let attempt = 0; attempt < 6; attempt++) {
     const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900000));
@@ -177,17 +298,22 @@ async function route(req: Request, env: Env) {
   if (!/^[a-zA-Z0-9_-]{1,32}$/.test(seat)) throw new ApiError('seat ไม่ถูกต้อง');
   const cookie = 'saittee_' + seat;
   const user = await session(req, env.DB, cookie);
+  const secure = url.protocol === 'https:';
+  if (method === 'GET' && path === '/api/auth/me') return Response.json({ profile: user });
+  if (method === 'POST' && path === '/api/auth/logout') return logout(req, env.DB, cookie, secure);
   if (path === '/api/upload' && method === 'POST' && user) return upload(req, env);
   const raw = method === 'GET' ? '' : await req.text();
   if (new TextEncoder().encode(raw).length > 350000) throw new ApiError('ข้อมูลใหญ่เกินกำหนด', 413);
   const body = checked(() => record(raw ? JSON.parse(raw) : {}));
+  if (method === 'POST' && path === '/api/auth/signup') return signUp(env.DB, body, cookie, secure);
+  if (method === 'POST' && path === '/api/auth/signin') return signIn(env.DB, body, cookie, secure);
   if (method === 'POST' && path === '/api/auth/guest')
-    return profileResponse(env.DB, user, body, cookie, url.protocol === 'https:');
+    return profileResponse(env.DB, user, body, cookie, secure);
   if (!user) throw new ApiError('กรุณาเข้าสู่ระบบใหม่', 401);
   if (path === '/api/profiles') {
     if (method === 'GET') return Response.json(user);
     if (method === 'PUT' || method === 'POST')
-      return profileResponse(env.DB, user, body, cookie, url.protocol === 'https:');
+      return profileResponse(env.DB, user, body, cookie, secure);
   }
   const [, kind, id] = path.match(/^\/api\/(boards|characters|decks)(?:\/([\w-]+))?$/) ?? [];
   if (kind === 'boards' || kind === 'characters' || kind === 'decks') {

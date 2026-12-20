@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createClassic } from '../src/utils/classicSandbox.ts';
 import { makeClassicBoard } from '../src/utils/editorData.ts';
 import { advance, join, migrate, timeout } from '../worker/src/roomEngine.ts';
+import { hashPassword, parsePassword, parseUsername, verifyPassword } from '../worker/src/auth.ts';
 
 function setup(steps = 3) {
   const deck = Array.from({ length: 10 }, (_, i) => ({
@@ -34,7 +35,7 @@ test('D1 migration is repeatable and keeps card constraints', () => {
     db.exec(schema);
     db.exec(schema);
     db.exec(
-      "INSERT INTO profiles(id,player_tag,display_name,session_hash) VALUES('p','tag','name','hash'); INSERT INTO event_decks(id,owner_id,name) VALUES('d','p','deck')",
+      "INSERT INTO profiles(id,player_tag,display_name,session_hash) VALUES('p','tag','name','hash'); INSERT INTO accounts(profile_id,username,password_hash) VALUES('p','user1','pbkdf2$00$00'); INSERT INTO sessions(token_hash,profile_id) VALUES('tok1','p'); INSERT INTO event_decks(id,owner_id,name) VALUES('d','p','deck')",
     );
     const add = db.prepare(
       "INSERT INTO event_cards(id,deck_id,steps,title,description) VALUES(?,'d',?,'t','d')",
@@ -43,9 +44,26 @@ test('D1 migration is repeatable and keeps card constraints', () => {
     for (const n of [-6, -1, 2, 12]) add.run(String(n), n);
     db.exec('DELETE FROM event_decks');
     assert.equal(db.prepare('SELECT count(*) AS n FROM event_cards').get().n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM accounts').get().n, 1);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM sessions').get().n, 1);
   } finally {
     db.close();
   }
+});
+
+test('auth password hashing and credential validation', async () => {
+  const hash1 = await hashPassword('secret123');
+  const hash2 = await hashPassword('secret123');
+  assert.notEqual(hash1, hash2);
+  assert.equal(await verifyPassword('secret123', hash1), true);
+  assert.equal(await verifyPassword('wrong123', hash1), false);
+  assert.equal(await verifyPassword('secret123', 'invalid'), false);
+  assert.deepEqual(parseUsername('  Wai_MU '), { display: 'Wai_MU', key: 'wai_mu' });
+  assert.deepEqual(parseUsername('มหิดล01'), { display: 'มหิดล01', key: 'มหิดล01' });
+  assert.throws(() => parseUsername('ab'));
+  assert.throws(() => parseUsername('has space'));
+  assert.equal(parsePassword('1234'), '1234');
+  assert.throws(() => parsePassword('123'));
 });
 
 test('room rejects duplicate draws, forged purchases, late commands and non-members', () => {
@@ -67,8 +85,10 @@ test('room rejects duplicate draws, forged purchases, late commands and non-memb
   assert.equal(taken.game_state.round, 2);
 });
 
-test('deadline and host migration are independent, reconnect keeps the same seat', () => {
+test('deadline and host migration are independent, reconnect keeps the same seat', (t) => {
   const room = setup(-2);
+  let rolls = 0;
+  t.mock.method(Math, 'random', () => [0, 0.2][rolls++ % 2]);
   const next = migrate(room, ['1']);
   assert.equal(next.host_id, '1');
   assert.equal(next.deadline, room.deadline);
@@ -76,11 +96,26 @@ test('deadline and host migration are independent, reconnect keeps the same seat
   const moving = timeout(next, 30000);
   assert.equal(moving.game_state.turn.phase, 'MOVING');
   const auto = timeout(moving, Date.parse(moving.deadline));
-  assert.equal(auto.game_state.players[0].position, 30);
+  assert.equal(moving.game_state.turn.dice.d1 + moving.game_state.turn.dice.d2, 3);
+  assert.equal(auto.game_state.players[0].position, 3);
   assert.equal(auto.game_state.players[0].cash, 10000);
   assert.equal(auto.game_state.currentPlayerId, '1');
-  assert.equal(auto.game_state.deck.discardPile.length, 1);
+  assert.equal(auto.game_state.deck.discardPile.length, 0);
   assert.equal(auto.game_state.turn.phase, 'WAITING_DRAW');
+});
+
+test('automatic dice doubles retain the extra roll and a third double sends the pawn to the island', (t) => {
+  const room = setup();
+  t.mock.method(Math, 'random', () => 0);
+  const moving = timeout(room, 30000);
+  assert.equal(moving.game_state.turn.dice.isDouble, true);
+  const next = timeout(moving, Date.parse(moving.deadline));
+  assert.equal(next.game_state.turn.phase, 'WAITING_DRAW');
+  assert.equal(next.game_state.currentPlayerId, '0');
+  next.game_state.players[0].doublesCount = 2;
+  const island = timeout(next, Date.parse(next.deadline));
+  assert.equal(island.game_state.players[0].position, 8);
+  assert.equal(island.game_state.currentPlayerId, '1');
 });
 
 test('debt can be paid by selling buildings and properties or declaring bankruptcy', () => {
@@ -100,4 +135,33 @@ test('debt can be paid by selling buildings and properties or declaring bankrupt
   const bankrupt = act(debt, 'DECLARE_BANKRUPT');
   assert.equal(bankrupt.game_state.players[0].status, 'BANKRUPT');
   assert.deepEqual(bankrupt.game_state.turn.winnerIds, ['1']);
+});
+
+test('join assigns unique random pawn colors for up to 4 players', () => {
+  const base = createClassic(2, 15, { board: makeClassicBoard('campus') });
+  let room = {
+    room_code: '999999',
+    room_name: 'Colors',
+    board_id: null,
+    deck_id: null,
+    host_id: 'u0',
+    member_ids: ['u0'],
+    max_players: 4,
+    turn_limit: 15,
+    version: 1,
+    deadline: null,
+    status: 'LOBBY',
+    game_state: {
+      ...base,
+      players: [{ ...base.players[0], id: 'u0', playerTag: 'U0', displayName: 'Host' }],
+      currentPlayerId: 'u0',
+      turn: { phase: 'LOBBY' },
+    },
+  };
+  for (let i = 1; i < 4; i++) {
+    room = join(room, { id: 'u' + i, player_tag: 'U' + i, display_name: 'P' + i, avatar_url: null });
+  }
+  assert.equal(room.game_state.players.length, 4);
+  const colors = room.game_state.players.map((p) => p.character.color);
+  assert.equal(new Set(colors).size, 4);
 });

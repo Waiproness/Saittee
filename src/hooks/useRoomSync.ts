@@ -59,7 +59,7 @@ export function useRoomSync(profile: Profile, connection: Connection, onLeave: (
         setPending(false);
         if (data.type === 'LEFT' || (data.type === 'ERROR' && data.fatal)) {
           stopped = true;
-          localStorage.removeItem(resumeKey);
+          sessionStorage.removeItem(resumeKey);
           ws.close();
           onLeave(data.type === 'ERROR' ? data.error : undefined);
         } else if (data.type === 'ERROR') {
@@ -72,7 +72,7 @@ export function useRoomSync(profile: Profile, connection: Connection, onLeave: (
           setNow(data.serverTime);
           setRoom((prev) => (prev && prev.version >= data.room.version ? prev : data.room));
           setOnline(data.online);
-          localStorage.setItem(
+          sessionStorage.setItem(
             resumeKey,
             JSON.stringify({ player_tag: profile.player_tag, room_code: code }),
           );
@@ -81,7 +81,7 @@ export function useRoomSync(profile: Profile, connection: Connection, onLeave: (
       ws.onclose = () => {
         if (stopped || socket.current !== ws) return;
         setConnected(false);
-        if (retries >= 4 && !localStorage.getItem(resumeKey)) {
+        if (retries >= 4 && !sessionStorage.getItem(resumeKey)) {
           stopped = true;
           onLeave('เชื่อมต่อห้องไม่ได้ กรุณาลองอีกครั้ง');
           return;

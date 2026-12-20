@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import { ArrowLeft, Layers, Map, Moon, Sun, UserRound } from 'lucide-react';
+import { ArrowLeft, Layers, Map, Moon, Sun } from 'lucide-react';
 import { BoardEditor } from '../components/editor/BoardEditor';
 import { DeckEditor } from '../components/editor/DeckEditor';
-import { CharEditor } from '../components/editor/CharEditor';
 import { useTheme } from '../utils/theme';
 import '../studio.css';
 
 const sections = [
   { id: 'board', name: 'กระดาน', Icon: Map },
   { id: 'deck', name: 'สำรับ', Icon: Layers },
-  { id: 'character', name: 'ตัวละคร', Icon: UserRound },
 ] as const;
 
 export function EditorsPage() {
@@ -34,7 +32,6 @@ export function EditorsPage() {
       </nav>
       <section hidden={section !== 'board'}><BoardEditor active={section === 'board'} /></section>
       <section hidden={section !== 'deck'}><DeckEditor /></section>
-      <section hidden={section !== 'character'}><CharEditor active={section === 'character'} /></section>
     </div>
   </main>;
 }

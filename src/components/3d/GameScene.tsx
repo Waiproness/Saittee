@@ -98,15 +98,20 @@ function Board({ onReady, game, emote, revealing, follow, selected, onSelect, on
   const turn = game.turn;
   const playing = turn.phase === 'MOVING';
   const moving = playing && !revealing;
+  const latestGame = useRef(game);
+  latestGame.current = game;
+  const pathKey = playing ? `${game.turnNumber}:${game.currentPlayerId}` : '';
   const path = useMemo(() => {
-    if (turn.phase !== 'MOVING' || revealing) return idle;
-    // คิดตำแหน่งลงพื้นให้เหมือนตำแหน่งยืนหลังจบเทิร์น
-    return turn.movement.path.map((index): Point => {
+    const currentGame = latestGame.current;
+    const currentTurn = currentGame.turn;
+    if (currentTurn.phase !== 'MOVING' || revealing) return idle;
+    // คิดตำแหน่งลงพื้นให้เหมือนตำแหน่งยืนหลังจบเทิร์น และไม่รีเซ็ตเส้นทางเมื่อเปลี่ยนความเร็วระหว่างเดิน
+    return currentTurn.movement.path.map((index): Point => {
       const [x,y,z] = layout[index]!.position;
-      const [dx,dz] = pawnOffset(game, game.currentPlayerId, index);
+      const [dx,dz] = pawnOffset(currentGame, currentGame.currentPlayerId, index);
       return [x+dx, y, z+dz];
     });
-  }, [turn,game,revealing,layout]);
+  }, [pathKey, revealing, layout]);
   return <>
     <ambientLight intensity={.64} />
     <hemisphereLight args={['#fffdf1','#adcffa',.72]} />

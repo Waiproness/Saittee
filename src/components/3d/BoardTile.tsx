@@ -1,7 +1,7 @@
+import { useEffect, useMemo } from 'react';
 import { RoundedBox, Text } from '@react-three/drei';
 import { animated, useSpring } from '@react-spring/three';
-import { Color } from 'three';
-import thai from '@fontsource/kanit/files/kanit-thai-700-normal.woff?url';
+import { CanvasTexture, Color, SRGBColorSpace } from 'three';
 import latin from '@fontsource/nunito/files/nunito-latin-900-normal.woff?url';
 import type { BuildingLevel, TileData as ClassicTile } from '../../types/game';
 import type { TileData as OriginalTile } from '../../types/legacy';
@@ -72,11 +72,54 @@ function Corner({ kind }: { kind: Exclude<TileData['kind'],'PROPERTY'> }) {
   </group>;
 }
 
+function drawTileLabel(canvas: HTMLCanvasElement, text: string, color: string) {
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const size = Math.max(44, Math.min(72, Math.round(620 / Math.max(4, text.length))));
+  ctx.font = `700 ${size}px Kanit, Nunito, sans-serif`;
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2, canvas.width - 24);
+}
+
+function TileLabel({ text, color, position }: { text: string; color: string; position: [number, number, number] }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    drawTileLabel(canvas, text, color);
+    const tex = new CanvasTexture(canvas);
+    tex.colorSpace = SRGBColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  }, [text, color]);
+
+  useEffect(() => {
+    let active = true;
+    void document.fonts?.ready.then(() => {
+      if (!active) return;
+      drawTileLabel(texture.image as HTMLCanvasElement, text, color);
+      texture.needsUpdate = true;
+    });
+    return () => {
+      active = false;
+      texture.dispose();
+    };
+  }, [texture, text, color]);
+
+  return (
+    <mesh position={position} rotation-x={-Math.PI / 2}>
+      <planeGeometry args={[1.82, 0.455]} />
+      <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
 export function BoardTile({ tile, position, ownerColor, selected, onClick }: TileProps) {
   const property = tile.kind === 'PROPERTY';
   const base = property ? '#fffcee' : tile.color;
   const surface = ownerColor ? new Color(base).lerp(new Color(ownerColor), .43) : base;
-  const name = tile.name === 'เสี่ยงดวง ?' ? 'เสี่ยงดวง' : tile.name === 'เทศกาล X2' ? 'เทศกาล' : tile.name;
   return <group position={position} onClick={(event) => {
     event.stopPropagation();
     if (event.delta < 5) onClick(tile);
@@ -101,10 +144,10 @@ export function BoardTile({ tile, position, ownerColor, selected, onClick }: Til
       </Text>
     </>}
     {!property && <Corner kind={tile.kind} />}
-    <Text font={/[\u0e00-\u0e7f]/u.test(name) ? thai : latin} characters={name} color={tile.kind==='CHANCE'?'white':'#122a50'} rotation-x={-Math.PI/2}
-      position={[0,.026,property ? .12 : .61]} fontSize={Math.min(.32, 2.9 / Math.max(1,name.length))}
-      whiteSpace="nowrap" maxWidth={1.76}>
-      {name}
-    </Text>
+    <TileLabel
+      text={tile.name}
+      color={tile.kind === 'CHANCE' ? 'white' : '#122a50'}
+      position={[0, 0.026, property ? 0.12 : 0.61]}
+    />
   </group>;
 }
